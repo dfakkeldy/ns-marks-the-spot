@@ -2465,6 +2465,16 @@ final class OverlayViewModel {
     /// The grounds the picker offers on this build.
     var availableBaseMapTypes: [MapBaseType] {
         MapBaseType.available(atlasHosted: controller.atlasRasterBaseURL != nil)
+            + (controller.customBasemap == nil ? [] : [.custom])
+    }
+
+    var customBasemap: CustomBasemap? { controller.customBasemap }
+
+    func saveCustomBasemap(_ basemap: CustomBasemap?) {
+        if basemap == nil && baseMapType == .custom { setBaseMapType(defaultGround) }
+        CustomBasemap.save(basemap)
+        controller.configureCustomBasemap(basemap)
+        if basemap != nil { setBaseMapType(.custom) }
     }
 
     /// The ground the map falls back to: the browser's default, or its own
@@ -2482,6 +2492,10 @@ final class OverlayViewModel {
     /// blank map with the picker insisting it had loaded — and no way to reach
     /// the licence sheet except noticing the separate locked row further down.
     func setBaseMapType(_ type: MapBaseType) {
+        if type == .custom && customBasemap == nil {
+            setBaseMapType(defaultGround)
+            return
+        }
         // An Atlas ground on a build with no host — a link, a setup or a
         // session from a build that had one — becomes the raster the browser
         // itself falls back to, rather than a picker entry that draws Apple's

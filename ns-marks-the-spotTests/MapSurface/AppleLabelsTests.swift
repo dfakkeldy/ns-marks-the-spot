@@ -29,7 +29,7 @@ struct AppleLabelsTests {
     @Test("Apple's grounds keep the lettering and the others cover it")
     func applesGroundsKeepTheLetteringAndTheOthersCoverIt() {
         let keeps: [MapBaseType] = [.standard, .satellite, .hybrid, .nsAerial]
-        let covers: [MapBaseType] = [.atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank]
+        let covers: [MapBaseType] = [.atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank, .custom]
         #expect(Set(keeps + covers) == Set(MapBaseType.allCases))
         for ground in keeps {
             #expect(ground.showsAppleLabels, "\(ground)")

@@ -14,6 +14,7 @@ struct MapAttributionStrip: View {
     let baseMap: MapBaseType
     /// Whether the Atlas ground's tiles are failing, so Apple's map is what
     /// shows where they are missing.
+    var customCredit: String? = nil
     var groundFailing: Bool = false
     /// Somewhere to send a reader who wants the whole catalogue rather than
     /// what happens to be switched on.
@@ -26,7 +27,11 @@ struct MapAttributionStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var credits: [ActiveAttribution.Credit] {
-        ActiveAttribution.credits(for: descriptors, baseMap: baseMap)
+        let custom = customCredit.map {
+            ActiveAttribution.Credit(provider: $0, copyright: nil, disclaimer: "User-supplied custom base map.",
+                                     licenseTitle: nil, licenseURL: nil)
+        }
+        return [custom].compactMap { $0 } + ActiveAttribution.credits(for: descriptors, baseMap: baseMap)
     }
 
     var body: some View {

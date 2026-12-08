@@ -21,21 +21,27 @@ struct OverlapBarView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("\(model.insideCount) sheets here · \(topDescription)")
-                .font(.system(size: max(18, textSize), weight: .semibold)).lineLimit(2)
+            Text("\(model.insideCount) sheets here")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ViewThatFits(in: .vertical) {
+                sheetTitle
+                ScrollView { sheetTitle }
+            }
+            .frame(maxHeight: compact ? 56 : 88)
             HStack(spacing: 8) {
                 Button {
                     Task {
-                        if await catalogues.cycleTop(in: catalogue.id, entered: Set(model.output.contained)) {
+                        if await catalogues.cycleTop(in: catalogue.id, entered: model.swappableSheetIDs) {
                             MapHaptics.modeChanged()
                         } else { MapHaptics.refused() }
                     }
                 } label: {
                     controlLabel("Swap", systemImage: "arrow.left.arrow.right")
                 }
-                .disabled(!catalogues.canEdit || topID == nil)
+                .disabled(!catalogues.canEdit || model.swappableSheetIDs.count < 2)
                 .accessibilityLabel("Swap. Top sheet is \(topName)")
-                .accessibilityHint(!catalogues.canEdit ? "Catalogue order is unavailable." : (topID == nil ? "No entered sheet is available." : "Changes the saved sheet order."))
+                .accessibilityHint(!catalogues.canEdit ? "Catalogue order is unavailable." : (model.swappableSheetIDs.count < 2 ? "No other sheet has the same priority." : "Changes the saved sheet order."))
                 .accessibilityIdentifier("drive-overlap-swap")
                 Button {
                     guard let id = topID else { return }
@@ -53,6 +59,14 @@ struct OverlapBarView: View {
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var sheetTitle: some View {
+        Text(topDescription)
+            .font(.system(size: max(18, textSize), weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func controlLabel(_ title: String, systemImage: String) -> some View {

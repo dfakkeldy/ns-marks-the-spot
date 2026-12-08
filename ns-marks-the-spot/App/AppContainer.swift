@@ -247,6 +247,7 @@ final class AppContainer {
             fletcherMigration: migration,
             clearanceBox: clearanceBox
         )
+        controller.configureCustomBasemap(CustomBasemap.load())
         self.mapController = controller
 
         let session = sessionStore.load()
@@ -272,6 +273,7 @@ final class AppContainer {
         // map has just been told it may not draw.
         let atlasHosted = controller.atlasRasterBaseURL != nil
         if let background = session?.background,
+           background != .custom || controller.customBasemap != nil,
            OverlayViewModel.basemapLayerID(for: background).map(opening.contains) ?? true {
             // An Atlas ground stored by a hosted build is not one this build
             // can draw; the OpenStreetMap raster is the browser's own fallback.

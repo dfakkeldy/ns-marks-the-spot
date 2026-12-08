@@ -48,6 +48,7 @@ struct TransparencySliderView: View {
     /// shut again when they came back to it.
     @Binding var expandedCategories: Set<LayerCategoryID>?
     @State private var isImportingUserFile = false
+    @State private var isEditingCustomBasemap = false
 
     /// The open sections, before and after the reader has touched one.
     ///
@@ -179,6 +180,13 @@ struct TransparencySliderView: View {
         switch category {
         case .backgroundMaps:
             baseMapPicker
+            Button(viewModel.customBasemap == nil ? "Add custom base map" : "Edit custom base map") {
+                isEditingCustomBasemap = true
+            }
+            .font(.subheadline)
+            .sheet(isPresented: $isEditingCustomBasemap) {
+                CustomBasemapEditor(basemap: viewModel.customBasemap, save: viewModel.saveCustomBasemap)
+            }
         case .taxSale:
             taxSaleControls
         case .myMaps:
@@ -799,6 +807,60 @@ private struct WellAccuracyFilterControl: View {
             .font(.footnote)
             .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct CustomBasemapEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var template: String
+    @State private var credit: String
+    private let hasExisting: Bool
+    private let save: (CustomBasemap?) -> Void
+
+    init(basemap: CustomBasemap?, save: @escaping (CustomBasemap?) -> Void) {
+        _template = State(initialValue: basemap?.template ?? "")
+        _credit = State(initialValue: basemap?.credit ?? "")
+        hasExisting = basemap != nil
+        self.save = save
+    }
+
+    var body: some View {
+        let basemap = CustomBasemap(template: template, credit: credit)
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Tile URL", text: $template)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Source attribution", text: $credit)
+                } footer: {
+                    Text("Enter an HTTPS raster tile URL with {z}, {x}, and {y}, such as https://tiles.example.com/{z}/{x}/{y}.png. The source receives requests for the tiles you view. Use the built-in layers for licensed NS sources.")
+                }
+                if hasExisting {
+                    Button("Remove custom base map", role: .destructive) {
+                        save(nil)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Custom Base Map")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let basemap else { return }
+                        save(basemap)
+                        dismiss()
+                    }
+                    .disabled(basemap == nil)
+                }
+            }
         }
     }
 }

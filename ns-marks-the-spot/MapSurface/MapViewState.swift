@@ -25,6 +25,7 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
     /// switched off. Drawn as `BlankBaseOverlay`, since MapKit has no blank
     /// map type of its own.
     case blank = "None"
+    case custom = "Custom"
 
     var id: String { self.rawValue }
 
@@ -37,7 +38,7 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
     var isModernMap: Bool {
         switch self {
         case .atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap: true
-        case .standard, .satellite, .hybrid, .nsAerial, .blank: false
+        case .standard, .satellite, .hybrid, .nsAerial, .blank, .custom: false
         }
     }
 
@@ -64,7 +65,7 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
     var showsAppleLabels: Bool {
         switch self {
         case .standard, .satellite, .hybrid, .nsAerial: true
-        case .atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank: false
+        case .atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank, .custom: false
         }
     }
 
@@ -76,7 +77,7 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
         case .atlasDay: .day
         case .atlasNight: .night
         case .atlasFletcher: .fletcher
-        case .openStreetMap, .standard, .satellite, .hybrid, .nsAerial, .blank: nil
+        case .openStreetMap, .standard, .satellite, .hybrid, .nsAerial, .blank, .custom: nil
         }
     }
 
@@ -109,7 +110,7 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
     /// offered, and the default falls back to the OpenStreetMap raster the
     /// browser itself falls back to.
     static func available(atlasHosted: Bool) -> [MapBaseType] {
-        allCases.filter { atlasHosted || !$0.isAtlas }
+        allCases.filter { $0 != .custom && (atlasHosted || !$0.isAtlas) }
     }
 
     /// The ground to open on, given what this build can draw.

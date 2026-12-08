@@ -20,6 +20,7 @@ struct MapContainerView: View {
     @State private var userMapsVM = UserMapsViewModel()
     @State private var driveCataloguesVM: DriveCataloguesViewModel
     @State private var driveModeVM: DriveModeModel
+    @AppStorage("drive-mode-enabled") private var driveModeEnabled = false
     @State private var userContentReady = false
     @State private var userVectorsVM = UserVectorsViewModel()
     @State private var photoMapVM = PhotoMapViewModel()
@@ -58,8 +59,24 @@ struct MapContainerView: View {
     }
     #endif
     private var compactOverlap: Bool { driveModeVM.output.status == .overlap && mapWidth > mapHeight }
-    private var compactRecordShift: CGFloat {
-        min(0, mapWidth / 2 - controlsWidth - 132 - 160)
+    // Subtract both 16-point margins and the 12-point rail gap before
+    // dividing the row between the button and the overlap panel.
+    private var compactDriveWidth: CGFloat { max(0, mapWidth - controlsWidth - 44) }
+    private var compactOverlapWidth: CGFloat { min(240, compactDriveWidth * 0.55) }
+    private var compactRecordRoom: CGFloat { max(0, compactDriveWidth - compactOverlapWidth - 8) }
+    private var compactRecordWidth: CGFloat { min(128, compactRecordRoom) }
+    private var compactRecordLane: CGFloat {
+        // Keep Record centred on roomy maps. Its trailing edge stops before
+        // the panel as the window narrows.
+        min(compactRecordRoom, max(0, mapWidth / 2 - 16 + compactRecordWidth / 2))
+    }
+    private var printFramingCredit: String? {
+        if overlayVM.baseMapType.isAtlas { return AtlasRasterBase.frameCredit }
+        switch overlayVM.baseMapType {
+        case .openStreetMap: return OpenStreetMapBase.credit
+        case .custom: return overlayVM.customBasemap?.credit
+        default: return nil
+        }
     }
     private var chipFix: TrackFix? {
         #if DEBUG
@@ -646,12 +663,12 @@ struct MapContainerView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("drive-record")
                     .disabled(markLocation.isAcquiring || isSavingCoverage)
-                    .frame(maxWidth: compactOverlap ? 128 : 220)
+                    .frame(maxWidth: compactOverlap ? compactRecordWidth : 220)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { driveRecordHeight = $0 }
                     .onDisappear { driveRecordHeight = 0 }
                     .padding(.bottom, 20 + max(attributionHeight, scaleStackHeight))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .offset(x: compactOverlap ? compactRecordShift : 0)
+                    .frame(width: compactOverlap ? compactRecordLane : nil, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: compactOverlap ? .leading : .center)
                 }
                 .padding(.horizontal, 16)
             }
@@ -664,7 +681,7 @@ struct MapContainerView: View {
                 OverlapBarView(model: driveModeVM, catalogues: driveCataloguesVM, catalogue: catalogue, rows: userMapsVM.rows, compact: compactOverlap)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("drive-overlap-bar")
-                    .frame(maxWidth: compactOverlap ? max(160, min(240, mapWidth / 2 - controlsWidth - 132)) : 420)
+                    .frame(maxWidth: compactOverlap ? compactOverlapWidth : 420)
                     .padding(.horizontal, 16)
                     .clearOfRail(controlsWidth)
                     .padding(.bottom, 28 + max(attributionHeight, scaleStackHeight) + (driveModeVM.isOn && !compactOverlap ? driveRecordHeight : 0))
@@ -913,6 +930,7 @@ struct MapContainerView: View {
                 MapAttributionStrip(
                     descriptors: overlayVM.rows.filter(\.isVisible).map(\.descriptor),
                     baseMap: overlayVM.baseMapType,
+                    customCredit: overlayVM.baseMapType == .custom ? overlayVM.customBasemap?.credit : nil,
                     groundFailing: controller.layerLoadPhases[AtlasRasterBase.layerID] == .failing
                 ) {
                     navigationModel.activeSheet = .info
@@ -998,10 +1016,7 @@ struct MapContainerView: View {
                     // OpenStreetMap ground the frame carries the credit the
                     // tiles behind it require. Apple's maps carry their own
                     // marks and need nothing here.
-                    credit: overlayVM.baseMapType.isAtlas
-                        ? AtlasRasterBase.frameCredit
-                        : overlayVM.baseMapType == .openStreetMap
-                            ? OpenStreetMapBase.credit : nil,
+                    credit: printFramingCredit,
                     onCancel: {
                         printFrame = nil
                         controller.endPrintFraming()
@@ -1257,15 +1272,8 @@ struct MapContainerView: View {
                 .disabled(isSelectingSaveArea)
 
                 Button {
-                    driveModeVM.setOn(!driveModeVM.isOn)
-                    recorder.updatePendingProfile(driveModeVM.isOn ? .drive : .walk, coverage: driveModeVM.isOn ? driveCataloguesVM.loaded.map { DriveCoverage(catalogueID: $0.id, tripID: UUID().uuidString) } : nil)
-                    if driveModeVM.isOn {
-                        controller.showsUserLocation = true
-                        if controller.userTrackingState != .following && controller.userTrackingState != .heading {
-                            controller.centerOnUserLocation()
-                        }
-                    }
-                    refreshDriveMode()
+                    driveModeEnabled = !driveModeVM.isOn
+                    applyDriveMode(driveModeEnabled)
                 } label: {
                     MapControlIcon(systemName: "car.fill", isActive: driveModeVM.isOn)
                 }
@@ -1871,6 +1879,21 @@ struct MapContainerView: View {
             .onChange(of: driveCataloguesVM.canEdit) { _, _ in refreshCoverageVisibility() }
     }
 
+    private func applyDriveMode(_ enabled: Bool) {
+        driveModeVM.setOn(enabled)
+        let coverage = enabled ? driveCataloguesVM.loaded.map {
+            DriveCoverage(catalogueID: $0.id, tripID: UUID().uuidString)
+        } : nil
+        recorder.updatePendingProfile(enabled ? .drive : .walk, coverage: coverage)
+        if enabled {
+            controller.showsUserLocation = true
+            if controller.userTrackingState != .following && controller.userTrackingState != .heading {
+                controller.centerOnUserLocation()
+            }
+        }
+        refreshDriveMode()
+    }
+
     private func driveWiring(_ content: some View) -> some View {
         content
             .onChange(of: displayedUserMaps) { _, drapes in controller.setUserMaps(drapes) }
@@ -1880,6 +1903,10 @@ struct MapContainerView: View {
             .onChange(of: driveCataloguesVM.loaded) { _, _ in refreshDriveMode() }
             .onChange(of: driveCataloguesVM.ui.autoActivate) { _, _ in refreshDriveMode() }
             .onChange(of: userMapsVM.rows.map(\.record)) { _, _ in refreshDriveMode() }
+            .onChange(of: driveModeEnabled, initial: true) { _, enabled in
+                guard driveModeVM.isOn != enabled else { return }
+                applyDriveMode(enabled)
+            }
             .onChange(of: driveModeVM.output.shown) { _, _ in refreshDrivePreviews() }
             .task(id: driveModeVM.isOn) {
                 guard driveModeVM.isOn else { return }

@@ -42,7 +42,7 @@ final class DriveModeModel {
         if records != cachedRecords || catalogue.sheetIDs != cachedIDs {
             cachedRecords = records; cachedIDs = catalogue.sheetIDs
             let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            sheets = catalogue.sheetIDs.compactMap { id in
+            sheets = DriveDrapeSelection.priority(in: catalogue, records: records).compactMap { id in
                 guard let mesh = byID[id]?.mesh, let ring = SheetFootprint.ring(fromMesh: mesh) else { return nil }
                 return SheetActivationSheet(id: id, ring: ring)
             }
@@ -119,6 +119,16 @@ final class DriveModeModel {
 
     private func clearResolvedNotice() {
         if let id = manualNoticeID, output.shown.contains(id) { manualNoticeID = nil }
+    }
+
+    /// Swap within the top sheet's priority group. Moving an index into a
+    /// detail sheet's slot would leave the drawn order unchanged.
+    var swappableSheetIDs: Set<String> {
+        guard let top = output.contained.first,
+              let name = cachedRecords.first(where: { $0.id == top })?.name else { return [] }
+        let index = DriveDrapeSelection.isIndex(name)
+        let eligible = Set(cachedRecords.filter { DriveDrapeSelection.isIndex($0.name) == index }.map(\.id))
+        return eligible.intersection(output.contained)
     }
 
     var topShownHere: String? {

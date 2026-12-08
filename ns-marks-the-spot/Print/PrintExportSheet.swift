@@ -48,8 +48,7 @@ struct PrintExportSheet: View {
     /// always want the eight pages of source-by-source account behind it. The
     /// switch cannot add an appendix to a field sheet, only leave one out.
     @State private var includesAppendix = true
-    /// Whether the aerial photography prints. Off to start, like the browser.
-    @State private var includesAerial = false
+    @State private var includesAerial: Bool
     @State private var kind: PrintDocumentKind
     @State private var isWorking = false
     /// The running export, held so Cancel and dismissal can stop it.
@@ -97,6 +96,7 @@ struct PrintExportSheet: View {
         // reach. Framing ground with no parcel open is a native-only case, and
         // there the research summary has nothing to append: opening on it would
         // show a reader an Export button that does not work and no reason why.
+        _includesAerial = State(initialValue: overlayVM.baseMapType == .nsAerial && overlayVM.canPrintNSAerial)
         _kind = State(initialValue: framed != nil ? .researchSummary : .fieldSheet)
     }
 
@@ -130,7 +130,7 @@ struct PrintExportSheet: View {
     /// imagery on this map" and "imagery is available and left off" are two
     /// different things to tell a reader about the page they are making.
     private var aerialAvailable: Bool {
-        overlayVM.rows.contains { $0.descriptor.id == .nsAerial && $0.isVisible }
+        overlayVM.canPrintNSAerial
     }
 
     /// Whether the appendix may be written with a source still out.
@@ -233,18 +233,20 @@ struct PrintExportSheet: View {
                     Toggle("Include legend", isOn: $includesLegend)
                         .accessibilityIdentifier("print-include-legend")
 
-                    // Off unless asked for, as in the browser. At this dot
-                    // pitch the photography is the slowest thing on the page
-                    // and, printed, a dark wash over the boundaries and labels
-                    // the sheet is being made to show.
-                    Toggle("Include aerial imagery", isOn: $includesAerial)
+                    Toggle("Include NS aerial imagery", isOn: $includesAerial)
                         .disabled(isWorking || !aerialAvailable)
                         .accessibilityIdentifier("print-include-aerial")
                     if !aerialAvailable {
-                        Text("Aerial imagery is not switched on for this map.")
+                        Text(overlayVM.nsAerialPrintLockReason ?? "Aerial imagery is not switched on for this map.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                if let disclosure = overlayVM.customBasemapPrintDisclosure {
+                    Text(disclosure)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 if !undrawnNotes.isEmpty {
