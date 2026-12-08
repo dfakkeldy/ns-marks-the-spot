@@ -70,7 +70,7 @@ final class DriveOverlapUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["UITestMode", "UITestMountedDrive", "lost", "UITestNarrowDrive"]
         app.launch()
-        let viewport = app.descendants(matching: .any)["narrow-drive-map"]
+        let viewport = app.descendants(matching: .any)["narrow-drive-map-bounds"]
         let record = app.buttons["drive-record"]
         let bar = app.descendants(matching: .any)["drive-overlap-bar"]
         XCTAssertTrue(viewport.waitForExistence(timeout: 30))

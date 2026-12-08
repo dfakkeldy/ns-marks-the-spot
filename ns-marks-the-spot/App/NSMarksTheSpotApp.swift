@@ -15,8 +15,15 @@ struct NSMarksTheSpotApp: App {
                 mainMap
                     .frame(width: 380, height: 300)
                     .clipped()
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("narrow-drive-map")
+                    .background {
+                        // An accessibility container expands to include its
+                        // children. Measure the fixed fixture independently.
+                        Rectangle()
+                            .fill(.primary.opacity(0.01))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Narrow drive map bounds")
+                            .accessibilityIdentifier("narrow-drive-map-bounds")
+                    }
             } else {
                 mainMap
             }
