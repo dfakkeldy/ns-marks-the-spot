@@ -99,9 +99,26 @@ extension OverlayViewModel {
                 position: mapPosition,
                 activeLayers: rows.filter(\.isVisible).map(\.descriptor),
                 baseMap: controller.resolvedBaseMapType,
-                fletcherBaseURL: FletcherHost.configuredBaseURL
+                fletcherBaseURL: FletcherHost.configuredBaseURL,
+                customBasemapCredit: customBasemap?.credit
             )
         )
+    }
+
+    var nsAerialPrintLockReason: String? {
+        guard let aerial = LayerCatalog.descriptor(for: .nsAerial) else {
+            return "NS aerial imagery is unavailable for PDF export."
+        }
+        return LayerUse.reproductionLockReason(for: aerial)
+    }
+
+    var canPrintNSAerial: Bool {
+        nsAerialPrintLockReason == nil && clearanceBox.clearance.allows(.nsAerial)
+            && controller.layers.contains { $0.id == LayerID.nsAerial.rawValue && $0.isVisible }
+    }
+
+    var customBasemapPrintDisclosure: String? {
+        baseMapType == .custom ? "The user-supplied custom base map is omitted from this PDF." : nil
     }
 
     /// Everything the printed page needs about the map, read at the tap.
@@ -163,7 +180,9 @@ extension OverlayViewModel {
         // are about what the reader will be holding, and the frame on its own
         // is smaller than that.
         let printed = PrintExportPlan.bounds(covering: box, mapFrame: template.mapFrame)
+        let includesAerial = includesAerial && canPrintNSAerial
         var disclosures = [caveat] + printCaptureContext
+        if let customBasemapPrintDisclosure { disclosures.append(customBasemapPrintDisclosure) }
         // The appendix is about a parcel and the map is about ground, and the
         // two can be in different places. Said on the page rather than left for
         // a reader to notice, because the pages are stapled together and read

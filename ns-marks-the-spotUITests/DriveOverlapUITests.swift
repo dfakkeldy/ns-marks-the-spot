@@ -66,6 +66,23 @@ final class DriveOverlapUITests: XCTestCase {
         }
     }
 
+    @MainActor func testRecordFitsBesideOverlapInNarrowLandscapeMap() {
+        let app = XCUIApplication()
+        app.launchArguments += ["UITestMode", "UITestMountedDrive", "lost", "UITestNarrowDrive"]
+        app.launch()
+        let viewport = app.descendants(matching: .any)["narrow-drive-map-bounds"]
+        let record = app.buttons["drive-record"]
+        let bar = app.descendants(matching: .any)["drive-overlap-bar"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 30))
+        XCTAssertTrue(record.waitForExistence(timeout: 30))
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        XCTAssertEqual(viewport.frame.width, 380, accuracy: 1)
+        XCTAssertEqual(viewport.frame.height, 300, accuracy: 1)
+        XCTAssertTrue(viewport.frame.contains(record.frame), "Record is outside the map: \(record.frame)")
+        XCTAssertFalse(record.frame.intersects(bar.frame))
+        XCTAssertTrue(record.isHittable)
+    }
+
     @MainActor func testMountedMapSignalLostNotice() {
         let app = XCUIApplication()
         app.launchArguments += ["UITestMode", "UITestMountedDrive", "signal"]

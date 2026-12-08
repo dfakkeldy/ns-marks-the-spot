@@ -76,7 +76,8 @@ nonisolated enum ParcelEvidenceExport {
         position: MapPosition,
         activeLayers: [LayerDescriptor],
         baseMap: MapBaseType,
-        fletcherBaseURL: URL?
+        fletcherBaseURL: URL?,
+        customBasemapCredit: String? = nil
     ) -> EvidenceNoteInput {
         EvidenceNoteInput(
             generatedAt: generatedAt,
@@ -88,7 +89,8 @@ nonisolated enum ParcelEvidenceExport {
             activeLayers: sources(
                 activeLayers,
                 baseMap: baseMap,
-                fletcherBaseURL: fletcherBaseURL
+                fletcherBaseURL: fletcherBaseURL,
+                customBasemapCredit: customBasemapCredit
             ),
             events: taxSaleEnabled ? events(inspection, mode: mode) : [],
             civicAddresses: civicAddresses(inspection),
@@ -128,9 +130,10 @@ nonisolated enum ParcelEvidenceExport {
     private static func sources(
         _ descriptors: [LayerDescriptor],
         baseMap: MapBaseType,
-        fletcherBaseURL: URL?
+        fletcherBaseURL: URL?,
+        customBasemapCredit: String?
     ) -> [EvidenceNoteInput.Source] {
-        [baseMapSource(baseMap)]
+        [baseMapSource(baseMap, customBasemapCredit: customBasemapCredit)]
             + descriptors.flatMap { descriptor -> [EvidenceNoteInput.Source] in
                 var listed = [EvidenceNoteInput.Source]()
                 if let url = url(for: descriptor, fletcherBaseURL: fletcherBaseURL) {
@@ -170,7 +173,7 @@ nonisolated enum ParcelEvidenceExport {
     /// under the OpenStreetMap ground would send a reader checking where the
     /// picture came from to the wrong publisher — the OSM line matches the
     /// browser's own note for the same tiles.
-    private static func baseMapSource(_ baseMap: MapBaseType) -> EvidenceNoteInput.Source {
+    private static func baseMapSource(_ baseMap: MapBaseType, customBasemapCredit: String?) -> EvidenceNoteInput.Source {
         switch baseMap {
         case .atlas, .atlasDay, .atlasNight, .atlasFletcher:
             // A system-appearance Atlas reaches the note already resolved to
@@ -198,6 +201,12 @@ nonisolated enum ParcelEvidenceExport {
                 name: name,
                 sourceURL: URL(string: "https://www.apple.com/legal/internet-services/maps/"),
                 sourceDate: "Live Apple Maps tiles"
+            )
+        case .custom:
+            return EvidenceNoteInput.Source(
+                name: customBasemapCredit ?? "User-supplied custom base map",
+                sourceURL: nil,
+                sourceDate: "Live tiles from a user-supplied source"
             )
         case .blank:
             return EvidenceNoteInput.Source(

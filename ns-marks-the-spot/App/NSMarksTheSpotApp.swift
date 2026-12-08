@@ -11,6 +11,19 @@ struct NSMarksTheSpotApp: App {
                 DriveOverlapTestHarness()
             } else if ProcessInfo.processInfo.arguments.contains("UITestMode") && ProcessInfo.processInfo.arguments.contains("UITestDriveNoOverlap") {
                 DriveOverlapTestHarness(shouldOverlap: false)
+            } else if ProcessInfo.processInfo.arguments.contains("UITestMode") && ProcessInfo.processInfo.arguments.contains("UITestNarrowDrive") {
+                mainMap
+                    .frame(width: 380, height: 300)
+                    .clipped()
+                    .background {
+                        // An accessibility container expands to include its
+                        // children. Measure the fixed fixture independently.
+                        Rectangle()
+                            .fill(.primary.opacity(0.01))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Narrow drive map bounds")
+                            .accessibilityIdentifier("narrow-drive-map-bounds")
+                    }
             } else {
                 mainMap
             }

@@ -15,6 +15,26 @@ struct DriveModeTests {
         #expect(!OverlapBarView.isVisible(for: .offSheets))
     }
 
+    @Test func indexCannotTakePriorityFromDetailSheets() {
+        let points: [SessionControlPoint] = [
+            .init(id: "1", pixel: .init(x: 0, y: 0), map: .init(lat: 45, lng: -61)),
+            .init(id: "2", pixel: .init(x: 100, y: 0), map: .init(lat: 45, lng: -60.99)),
+            .init(id: "3", pixel: .init(x: 0, y: 100), map: .init(lat: 44.99, lng: -61)),
+        ]
+        let records = ["Sheet 0 - Index", "Sheet 1", "Sheet 2", "Sheet 3"].map {
+            UserMapRecord(id: $0, name: $0, pixelSize: .init(width: 100, height: 100),
+                          placement: .controlPoints(points, method: .affine))
+        }
+        let catalogue = DriveCatalogue(name: "Trip", sheetIDs: records.map(\.id))
+        let model = DriveModeModel(screen: ScreenAwakeCoordinator(screen: DriveTestScreen()))
+        let now = Date()
+        model.update(catalogue: catalogue, auto: true, records: records,
+                     fix: .init(latitude: 44.998, longitude: -60.998, accuracyM: 5, timestamp: now),
+                     following: true, now: now)
+        #expect(model.output.shown == ["Sheet 1", "Sheet 2", "Sheet 3"])
+        #expect(model.swappableSheetIDs == ["Sheet 1", "Sheet 2", "Sheet 3"])
+    }
+
     @Test func followTargetClearsTheMeasuredOverlapArea() {
         let height: CGFloat = 390
         let covered: CGFloat = 230

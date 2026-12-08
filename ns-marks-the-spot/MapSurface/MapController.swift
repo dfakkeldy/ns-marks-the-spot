@@ -71,6 +71,16 @@ final class MapController: NSObject {
     /// host — on which the Atlas grounds are not offered and never drawn.
     let atlasRasterBaseURL: URL?
 
+    private(set) var customBasemap: CustomBasemap?
+
+    func configureCustomBasemap(_ basemap: CustomBasemap?) {
+        guard customBasemap != basemap else { return }
+        customBasemap = basemap
+        if appliedBaseMapType == .custom, let mapView {
+            applyBaseOverlay(for: .custom, on: mapView)
+        }
+    }
+
     private var appliedBaseMapType: MapBaseType = .defaultGround
     private var appliedLayers: [MapLayerState] = []
     private var appliedParcelShapes: [ParcelShape] = []
@@ -516,7 +526,7 @@ final class MapController: NSObject {
         case .nsAerial:
             // NS Aerial renders as a tile overlay above the standard basemap.
             return .standard
-        case .atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank:
+        case .atlas, .atlasDay, .atlasNight, .atlasFletcher, .openStreetMap, .blank, .custom:
             // Whatever is set here is covered by the ground's overlay —
             // `AtlasBaseOverlay`, `OSMBaseOverlay` or `BlankBaseOverlay`;
             // MapKit requires a map type and has no case for "someone else's
@@ -587,6 +597,7 @@ final class MapController: NSObject {
     /// switching the base map must not blank out the sheet being read.
     private func applyBaseOverlay(for baseType: MapBaseType, on mapView: MKMapView) {
         let level = Self.overlayLevel(for: baseType)
+        let custom = baseType == .custom ? customBasemap : nil
         let wantsBlank = baseType == .blank
         let wantsOSM = baseType == .openStreetMap
         // Resolved here, at the moment of drawing, so a system-appearance
@@ -595,6 +606,9 @@ final class MapController: NSObject {
             systemPrefersDark: mapView.traitCollection.userInterfaceStyle == .dark
         )
         for overlay in mapView.overlays {
+            if let existing = overlay as? CustomBasemapOverlay, existing.basemap != custom {
+                mapView.removeOverlay(existing)
+            }
             if overlay is BlankBaseOverlay, !wantsBlank {
                 mapView.removeOverlay(overlay)
             }
@@ -610,6 +624,9 @@ final class MapController: NSObject {
                 progress.reset(AtlasRasterBase.layerID)
                 layerLoadPhases[AtlasRasterBase.layerID] = .idle
             }
+        }
+        if let custom, !mapView.overlays.contains(where: { $0 is CustomBasemapOverlay }) {
+            mapView.installInDrawOrder(CustomBasemapOverlay(basemap: custom), level: level)
         }
         if wantsBlank, mapView.overlays.compactMap({ $0 as? BlankBaseOverlay }).isEmpty {
             mapView.installInDrawOrder(BlankBaseOverlay(), level: level)
@@ -2617,6 +2634,10 @@ extension MapController: MKMapViewDelegate {
         // on a base-replacing overlay is a black map.
         if let blank = overlay as? BlankBaseOverlay {
             return MKTileOverlayRenderer(tileOverlay: blank)
+        }
+
+        if let custom = overlay as? CustomBasemapOverlay {
+            return MKTileOverlayRenderer(tileOverlay: custom)
         }
 
         if let osm = overlay as? OSMBaseOverlay {

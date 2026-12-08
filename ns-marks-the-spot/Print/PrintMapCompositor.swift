@@ -768,7 +768,7 @@ nonisolated struct PrintMapCompositor {
         // paper here too: `compose` draws it from tiles and never asks this
         // snapshotter for it, and answering with Apple's map instead would put
         // Apple pixels under an OpenStreetMap credit.
-        case .blank, .openStreetMap, .atlas, .atlasDay, .atlasNight, .atlasFletcher:
+        case .blank, .custom, .openStreetMap, .atlas, .atlasDay, .atlasNight, .atlasFletcher:
             return blankBaseMap(widthPx: widthPx, heightPx: heightPx)
         }
 

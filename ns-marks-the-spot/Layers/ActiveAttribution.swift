@@ -85,7 +85,7 @@ nonisolated enum ActiveAttribution {
             return [openStreetMapCredit]
         case .atlas, .atlasDay, .atlasNight, .atlasFletcher:
             return [atlasCredit(fletcher: baseMap == .atlasFletcher), atlasSupplementalCredit]
-        case .standard, .satellite, .hybrid, .nsAerial, .blank:
+        case .standard, .satellite, .hybrid, .nsAerial, .blank, .custom:
             return []
         }
     }

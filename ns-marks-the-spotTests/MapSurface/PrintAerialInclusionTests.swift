@@ -15,8 +15,13 @@ struct PrintAerialInclusionTests {
         south: 45.6, west: -61.4, north: 45.7, east: -61.3
     )
 
-    private func request(includesAerial: Bool) -> PrintExportRequest? {
-        let viewModel = OverlayViewModel.forTesting(installing: [.nsAerial, .nsprd])
+    private func request(includesAerial: Bool, licence: ProvinceLicenceState = .accepted) -> PrintExportRequest? {
+        let viewModel = OverlayViewModel.forTesting(installing: [.nsAerial, .nsprd], licence: licence)
+        viewModel.setBaseMapType(.nsAerial)
+        if licence != .accepted {
+            // A stale visible layer must still pass clearance at export time.
+            viewModel.controller.setVisible(for: LayerID.nsAerial.rawValue, to: true)
+        }
         return viewModel.printExportRequest(
             template: PdfTemplate.template(.landscape),
             fields: PdfComposer.Fields(title: "Sheet", subtitle: "", notes: ""),
@@ -36,10 +41,18 @@ struct PrintAerialInclusionTests {
         #expect(printed.layers.contains { $0.id == LayerID.nsprd.rawValue })
     }
 
-    @Test("Asking for the aerial puts it back")
-    func askingForTheAerialPutsItBack() throws {
+    @Test func viewingAcceptanceDoesNotAuthorizeAerialPDFReproduction() throws {
         let printed = try #require(request(includesAerial: true))
-        #expect(printed.layers.contains { $0.id == LayerID.nsAerial.rawValue })
+        #expect(!printed.layers.contains { $0.id == LayerID.nsAerial.rawValue })
+        #expect(printed.share?.state.layerIDs.contains(LayerID.nsAerial.rawValue) == false)
+        #expect(throws: LayerUse.Refusal.self) {
+            try LayerUse.requireReproduction([.nsAerial])
+        }
+    }
+
+    @Test func tappingIncludeCannotPrintWithoutProvinceClearance() throws {
+        let printed = try #require(request(includesAerial: true, licence: .unknown))
+        #expect(!printed.layers.contains { $0.id == LayerID.nsAerial.rawValue })
     }
 
     /// The credit follows the ink. Nothing composites a layer that is not in

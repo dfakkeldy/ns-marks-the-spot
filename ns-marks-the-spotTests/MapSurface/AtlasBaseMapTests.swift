@@ -78,7 +78,7 @@ struct AtlasBaseMapTests {
     /// browser itself falls back to; nothing is swapped in under the name.
     @Test("Without a host the Atlas leaves the picker and the default is OpenStreetMap")
     func withoutAHostTheAtlasLeavesThePickerAndTheDefaultIsOpenStreetMap() {
-        #expect(MapBaseType.available(atlasHosted: true) == MapBaseType.allCases)
+        #expect(MapBaseType.available(atlasHosted: true) == MapBaseType.allCases.filter { $0 != .custom })
         #expect(!MapBaseType.available(atlasHosted: false).contains { $0.isAtlas })
         #expect(MapBaseType.available(atlasHosted: false).contains(.openStreetMap))
         #expect(MapBaseType.defaultGround(atlasHosted: false) == .openStreetMap)

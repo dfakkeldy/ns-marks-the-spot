@@ -246,7 +246,7 @@ nonisolated enum PrintExportPlan {
         // one switch so no base can ever be paired with the wrong publisher.
         var sources: [PrintLayerSource]
         switch baseMap {
-        case .blank, .openStreetMap, .atlas, .atlasDay, .atlasNight, .atlasFletcher:
+        case .blank, .custom, .openStreetMap, .atlas, .atlasDay, .atlasNight, .atlasFletcher:
             sources = []
         // The aerial is a layer of its own and is credited as one; what is
         // underneath it is still Apple's standard map.
