@@ -233,6 +233,31 @@ struct ReleaseReadinessTests {
         )
         #expect(InfoSheetView.feedbackSubject(version: nil) == "NS Marks The Spot")
     }
+
+    @Test func embeddedExtensionsMatchAppVersion() throws {
+        let appShortVersion = try #require(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        )
+        let appBuildVersion = try #require(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        )
+        #expect(!appShortVersion.isEmpty)
+        #expect(!appBuildVersion.isEmpty)
+
+        let pluginsURL = try #require(Bundle.main.builtInPlugInsURL)
+        let extensions = try FileManager.default
+            .contentsOfDirectory(at: pluginsURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "appex" }
+        #expect(extensions.contains { $0.lastPathComponent == "NSMarksLiveActivity.appex" })
+
+        for extensionURL in extensions {
+            let bundle = try #require(Bundle(url: extensionURL))
+            let shortVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            let buildVersion = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+            #expect(shortVersion == appShortVersion)
+            #expect(buildVersion == appBuildVersion)
+        }
+    }
 }
 
 /// Both suites below drive the same stubbed `URLProtocol`, whose response is a
