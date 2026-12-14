@@ -53,8 +53,17 @@ final class ControlReachabilityUITests: XCTestCase {
         // Layers control makes, from a rail that has just been scrolled to its
         // other end.
         let layers = app.buttons["toggle-layers-menu"]
+        // Dragged from the middle of the rail rather than swiped: a swipe down
+        // starts near the top of a landscape screen, and the system takes it
+        // for Control Center and covers the app.
+        for _ in 0..<6 where !rail.frame.contains(layers.frame) {
+            rail.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(
+                forDuration: 0.05,
+                thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+            )
+        }
         XCTAssertTrue(
-            app.scroll(layers, into: rail, alsoUpwards: true, fullyVisible: true),
+            rail.frame.contains(layers.frame) && layers.isHittable,
             "Layers cannot be reached again from the bottom of the rail"
         )
         XCTAssertTrue(layers.waitForStableFrame(in: rail), "Layers did not settle inside the rail")

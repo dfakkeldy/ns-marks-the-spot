@@ -7,6 +7,7 @@ import UIKit
 
 struct MapContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
 
     let controller: MapController
     let navigationModel: NavigationModel
@@ -887,6 +888,12 @@ struct MapContainerView: View {
                         // it reports.
                         .padding(.bottom, 9)
                         .mapChromeSurface(cornerRadius: 12)
+                        // MKScaleView turns its figures white over imagery,
+                        // whatever the appearance, so over imagery the pane
+                        // under them is the dark one.
+                        .environment(
+                            \.colorScheme, overlayVM.baseMapType.isImagery ? .dark : colorScheme
+                        )
 
                     MapPositionReadout(position: mapPosition, screenScale: screenScale)
                 }
@@ -899,6 +906,9 @@ struct MapContainerView: View {
                 // the visual size.
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .padding(.leading, 12)
+                // Lifted over the measuring card, the stack is beside the rail
+                // rather than below it, and is held clear of it as the card is.
+                .padding(.trailing, measureLift > 0 ? controlsWidth + 12 + 4 : 0)
                 // Above the source strip, or above the measuring card when
                 // there is one — whichever reaches higher. The card's measured
                 // height already includes the strip it was inset above, so the

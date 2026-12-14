@@ -70,7 +70,7 @@ struct MapPositionReadout: View {
             Text(wraps ? Self.onTwoLines(text) : text)
                 .font(.caption.monospacedDigit())
                 .multilineTextAlignment(.leading)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -107,7 +107,7 @@ struct MapPositionReadout: View {
                     if hasCopied { Text("Copied") }
                 }
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }

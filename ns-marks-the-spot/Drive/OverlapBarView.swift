@@ -23,7 +23,7 @@ struct OverlapBarView: View {
         VStack(spacing: 6) {
             Text("\(model.insideCount) sheets here")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MapChrome.quietInk)
             ViewThatFits(in: .vertical) {
                 sheetTitle
                 ScrollView { sheetTitle }

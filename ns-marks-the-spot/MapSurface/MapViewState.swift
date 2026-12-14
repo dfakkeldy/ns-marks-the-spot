@@ -69,6 +69,11 @@ nonisolated enum MapBaseType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether MapKit itself is drawing imagery, which is when its own
+    /// ornaments go white. NS Aerial is a tile overlay over the standard map,
+    /// so MapKit does not know it as imagery.
+    var isImagery: Bool { self == .satellite || self == .hybrid }
+
     /// The Atlas style this ground draws, with the system's appearance
     /// deciding for `.atlas` — the web's `resolveBasemapStyle`.
     func atlasStyle(systemPrefersDark: Bool) -> AtlasRasterStyle? {

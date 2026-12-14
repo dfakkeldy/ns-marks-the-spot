@@ -38,7 +38,7 @@ struct MeasurePanelView: View {
             // know that.
             Text("Measured on the map, not surveyed.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MapChrome.quietInk)
 
             // The floor is on each button, not on the row. A bordered button
             // sizes its capsule around its label — about thirty-four points at
