@@ -25,7 +25,6 @@ struct MapAttributionStrip: View {
     /// file URL, which `Link` renders as a control that does nothing on iOS.
     @State private var bundledLicence: PresentedBundledLicence?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var credits: [ActiveAttribution.Credit] {
         let custom = customCredit.map {
@@ -60,19 +59,16 @@ struct MapAttributionStrip: View {
                     Text(ActiveAttribution.summary(for: credits))
                         .font(.footnote)
                         .foregroundStyle(MapChrome.ink)
-                        // Two lines collapsed, not one: the line carries both
-                        // the OpenStreetMap credit its tile policy requires
-                        // and the boundaries caveat, and at one line it never
-                        // rendered whole on any phone width.
-                        //
-                        // As many as it takes at an accessibility size, where
-                        // two lines end before the caveat does.
-                        .lineLimit(isExpanded || typeSize.isAccessibilitySize ? nil : 2)
+                        // As many lines as it takes, which is two for the map
+                        // as it opens. The caveat is the end of the sentence,
+                        // so any limit here cuts the caveat first: at two lines
+                        // a long collection name left "Bo…" of it.
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
 
                     if !credits.isEmpty {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.caption2.weight(.semibold))
+                            .font(.caption2)
                             .foregroundStyle(MapChrome.ink)
                     }
                 }
@@ -140,7 +136,7 @@ struct MapAttributionStrip: View {
                 .accessibilityIdentifier("map-attribution-all-sources")
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         // Only where there is something besides the line itself: on its own it
         // is already a 44-point target with its text centred in it.
         .padding(.vertical, isExpanded || (groundFailing && baseMap.isAtlas) ? 6 : 0)

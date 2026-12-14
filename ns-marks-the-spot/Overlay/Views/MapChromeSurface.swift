@@ -13,7 +13,11 @@ import UIKit
 /// Every colour is fixed for both appearances rather than borrowed from the
 /// system, because the pane no longer adapts to the map: text on it must be
 /// readable against the pane alone.
-enum MapChrome {
+///
+/// Off the main actor, and it has to be: SwiftUI resolves a dynamic colour on
+/// its own render thread while it animates, and a provider isolated to the
+/// main actor traps there. That took the app down on the first panel opened.
+nonisolated enum MapChrome {
     /// The pane.
     static let paper = dynamic(light: 0xFFFFFF, dark: 0x10263A)
     /// Text on the pane. At least 12:1 on it in both appearances.
@@ -37,7 +41,7 @@ enum MapChrome {
     static let edge = dynamic(light: 0xA9B8C4, dark: 0x5B7690)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
+        Color(uiColor: UIColor { @Sendable traits in
             let hex = traits.userInterfaceStyle == .dark ? dark : light
             return UIColor(
                 red: CGFloat((hex >> 16) & 0xFF) / 255,

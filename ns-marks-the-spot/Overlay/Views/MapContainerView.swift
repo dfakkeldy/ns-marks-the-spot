@@ -882,7 +882,10 @@ struct MapContainerView: View {
                     MapScaleBar(controller: controller)
                         .accessibilityHidden(true)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                        .padding(.top, 4)
+                        // MKScaleView draws its bar a little below the height
+                        // it reports.
+                        .padding(.bottom, 9)
                         .mapChromeSurface(cornerRadius: 12)
 
                     MapPositionReadout(position: mapPosition, screenScale: screenScale)
@@ -1303,9 +1306,12 @@ struct MapContainerView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// The tallest the scrolling rail may be, over a map this tall.
+    /// The tallest the scrolling rail may be, over a map this tall. Also clear
+    /// of the source strip, which is as wide as the gap beside the rail and
+    /// grows with the text size.
     private var railRoom: CGFloat {
-        max(88, mapHeight - 132 - shownSaveAreaHeight)
+        let aboveStrip = mapHeight - Self.topChromeInset - attributionHeight - 10
+        return max(88, min(mapHeight - 132, aboveStrip) - shownSaveAreaHeight)
     }
 
     private var locationControl: some View {
@@ -1326,7 +1332,7 @@ struct MapContainerView: View {
         } label: {
             LocationButtonIcon(controller: controller)
         }
-        .accessibilityLabel("Current Location")
+        .mapControlName("Current Location", systemImage: "location")
         .disabled(isSelectingSaveArea)
     }
 
@@ -1346,7 +1352,7 @@ struct MapContainerView: View {
                 placement: .alone
             )
         }
-        .accessibilityLabel("Layers")
+        .mapControlName("Layers", systemImage: "square.3.stack.3d")
         .accessibilityIdentifier("toggle-layers-menu")
         // The control is named and the panel's state is the value.
         // "Toggle Layers Menu" named the gesture and the menu rather
@@ -1370,7 +1376,9 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "car.fill", isActive: driveModeVM.isOn)
         }
-        .accessibilityLabel(driveModeVM.isOn ? "Turn drive mode off" : "Turn drive mode on")
+        .mapControlName(
+            driveModeVM.isOn ? "Turn drive mode off" : "Turn drive mode on", systemImage: "car.fill"
+        )
         .disabled(isSelectingSaveArea)
 
         Button {
@@ -1400,7 +1408,7 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "mappin.and.ellipse")
         }
-        .accessibilityLabel("Mark My Location")
+        .mapControlName("Mark My Location", systemImage: "mappin.and.ellipse")
         .accessibilityIdentifier("mark-my-location")
         // Off while Done is saving: the session takes no mark then,
         // and "the layer changed" would not be what happened.
@@ -1413,7 +1421,7 @@ struct MapContainerView: View {
                 isActive: recorder.isActive
             )
         }
-        .accessibilityLabel("Record a Track")
+        .mapControlName("Record a Track", systemImage: "record.circle")
         .accessibilityIdentifier("record-track")
         // While a recording runs, the HUD owns pause and stop; the
         // rail button just shows the mode is on — in the value as much
@@ -1441,8 +1449,9 @@ struct MapContainerView: View {
                     isActive: measure?.mode == mode
                 )
             }
-            .accessibilityLabel(
-                mode == .distance ? "Measure Distance" : "Measure Area"
+            .mapControlName(
+                mode == .distance ? "Measure Distance" : "Measure Area",
+                systemImage: Self.measureSymbol(mode)
             )
             .accessibilityIdentifier("measure-\(mode.rawValue)")
             .accessibilityAddTraits(measure?.mode == mode ? .isSelected : [])
@@ -1463,7 +1472,7 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "externaldrive")
         }
-        .accessibilityLabel("Offline Maps")
+        .mapControlName("Offline Maps", systemImage: "externaldrive")
         .disabled(isSelectingSaveArea)
 
         Button {
@@ -1475,7 +1484,7 @@ struct MapContainerView: View {
                 isActive: isSelectingSaveArea
             )
         }
-        .accessibilityLabel("Save Area")
+        .mapControlName("Save Area", systemImage: "square.dashed")
         // Dimmed by the mode it just started, which on its own reads
         // as a broken control rather than an armed one.
         .accessibilityValue(isSelectingSaveArea ? "Selecting an area" : "")
@@ -1497,7 +1506,7 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "banknote")
         }
-        .accessibilityLabel("Tax-sale Notices")
+        .mapControlName("Tax-sale Notices", systemImage: "banknote")
         .disabled(isSelectingSaveArea)
         } else {
         Button {
@@ -1506,7 +1515,9 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "clock.arrow.circlepath", tint: MapChrome.historical)
         }
-        .accessibilityLabel("Historical Tax-sale Records")
+        .mapControlName(
+            "Historical Tax-sale Records", systemImage: "clock.arrow.circlepath"
+        )
         .disabled(isSelectingSaveArea)
         }
 
@@ -1542,7 +1553,7 @@ struct MapContainerView: View {
         } label: {
             MapControlIcon(systemName: "ellipsis")
         }
-        .accessibilityLabel("More Map Actions")
+        .mapControlName("More Map Actions", systemImage: "ellipsis")
         .accessibilityIdentifier("more-map-actions")
         .disabled(isSelectingSaveArea)
     }
@@ -3745,23 +3756,25 @@ private struct MapControlIcon: View {
     var isBusy = false
     var placement: Placement = .grouped
 
-    /// Scaled with the reader's type size, capped by the metric's own curve:
-    /// the control grows enough to match large text without the rail
-    /// swallowing the map.
+    /// Scaled with the reader's type size and capped below. The metric's own
+    /// curve is no cap: at the largest size it made each control 114 points
+    /// across, a third of a phone's width, with six of the ten off the bottom
+    /// of the screen. Past the cap, holding a control shows it large in the
+    /// middle of the screen, which is the system's answer for bars like this.
     @ScaledMetric(relativeTo: .title3) private var glyphSize: CGFloat = 18
     @ScaledMetric(relativeTo: .title3) private var scaledSide: CGFloat = 44
 
     /// Scales up with large text, never down: 44 points is the floor for a
     /// control, whatever the text size.
     private var side: CGFloat {
-        max(44, scaledSide) + (placement == .grouped ? 0 : 4)
+        min(64, max(44, scaledSide)) + (placement == .grouped ? 0 : 4)
     }
 
     private var isFilled: Bool { isActive || placement == .primary }
 
     var body: some View {
         let icon = Image(systemName: systemName)
-            .font(.system(size: glyphSize, weight: .semibold))
+            .font(.system(size: min(28, glyphSize), weight: .semibold))
             .foregroundStyle(isFilled ? Color.white : tint)
             .opacity(isBusy ? 0 : 1)
             .overlay {
@@ -4012,6 +4025,15 @@ private struct LocationButtonIcon: View {
 }
 
 private extension View {
+    /// What a rail control is called: by VoiceOver, and in the large preview
+    /// shown while it is held at an accessibility text size.
+    func mapControlName(_ name: String, systemImage: String) -> some View {
+        accessibilityLabel(name)
+            .accessibilityShowsLargeContentViewer {
+                Label(name, systemImage: systemImage)
+            }
+    }
+
     /// Keeps a bottom card clear of the right-hand rail, as the layers panel
     /// is kept: a card drawn under the rail's lower buttons covered Layers,
     /// Save Area and More on a phone, exactly the controls a reader with a
@@ -4059,7 +4081,7 @@ private struct CompassResetButton: View {
                 MapControlIcon(systemName: "compass.fill", placement: .alone)
                     .rotationEffect(.degrees(-controller.mapHeading))
             }
-            .accessibilityLabel("Reset Map Heading")
+            .mapControlName("Reset Map Heading", systemImage: "compass.fill")
             .transition(.scale.combined(with: .opacity))
         }
     }

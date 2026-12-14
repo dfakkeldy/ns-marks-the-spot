@@ -181,6 +181,19 @@ struct PlacementReticleTests {
         )
     }
 
+    /// SwiftUI resolves these on its render thread during an animation. A
+    /// provider that had drifted back onto the main actor traps here.
+    @Test func theChromeColoursResolveOffTheMainActor() async {
+        let isWhite = await Task.detached {
+            var white: CGFloat = 0
+            UIColor(MapChrome.paper)
+                .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+                .getWhite(&white, alpha: nil)
+            return white > 0.99
+        }.value
+        #expect(isWhite)
+    }
+
     /// The ratio goes on the second line whole, and a label with nowhere to
     /// break is left alone.
     @Test func theScaleReadoutBreaksBeforeTheRatio() {
