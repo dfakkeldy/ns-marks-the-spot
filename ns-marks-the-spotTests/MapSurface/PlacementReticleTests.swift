@@ -1,5 +1,6 @@
 import GeoCore
 import MapKit
+import SwiftUI
 import Testing
 
 @testable import ns_marks_the_spot
