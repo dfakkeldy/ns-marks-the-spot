@@ -906,9 +906,9 @@ struct MapContainerView: View {
                 // the visual size.
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .padding(.leading, 12)
-                // Lifted over the measuring card, the stack is beside the rail
-                // rather than below it, and is held clear of it as the card is.
-                .padding(.trailing, measureLift > 0 ? controlsWidth + 12 + 4 : 0)
+                // Beside the rail rather than below it, the stack is held clear
+                // of it as the cards are.
+                .padding(.trailing, readoutIsBesideRail ? controlsWidth + 12 + 4 : 0)
                 // Above the source strip, or above the measuring card when
                 // there is one — whichever reaches higher. The card's measured
                 // height already includes the strip it was inset above, so the
@@ -3505,6 +3505,16 @@ struct MapContainerView: View {
     /// card. Zero when nothing is being measured.
     private var measureLift: CGFloat {
         measure == nil ? 0 : measurePanelHeight
+    }
+
+    /// Whether the rail reaches down as far as the readout: when the readout
+    /// is lifted over the measuring card, and when large text makes the rail
+    /// long. Judged from the readout's one-row height, not its measured one,
+    /// because giving up the width is what can make it two rows.
+    private var readoutIsBesideRail: Bool {
+        let railBottom = Self.topChromeInset + min(controlsHeight, railRoom)
+        let readoutTop = mapHeight - 12 - max(attributionHeight, measureLift) - 56
+        return railBottom > readoutTop
     }
 
     private func stopMeasuring() {
