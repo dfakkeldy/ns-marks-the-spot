@@ -58,7 +58,7 @@ struct OverlapBarView: View {
             if !catalogues.canEdit { Text("Catalogue order is unavailable.").font(.system(size: max(18, textSize))) }
         }
         .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .mapChromeSurface(cornerRadius: 12)
     }
 
     private var sheetTitle: some View {

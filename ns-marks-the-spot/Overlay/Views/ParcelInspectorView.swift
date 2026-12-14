@@ -61,7 +61,7 @@ struct ParcelInspectorView: View {
                 .padding(.bottom, 16)
             }
         }
-        .mapChromeSurface(shadow: (0.18, 8, 2))
+        .mapChromeSurface()
         .accessibilityIdentifier("parcel-inspector")
         .advancingClock($now)
     }

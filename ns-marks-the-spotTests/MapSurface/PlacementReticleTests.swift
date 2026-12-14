@@ -181,6 +181,16 @@ struct PlacementReticleTests {
         )
     }
 
+    /// The ratio goes on the second line whole, and a label with nowhere to
+    /// break is left alone.
+    @Test func theScaleReadoutBreaksBeforeTheRatio() {
+        #expect(
+            MapPositionReadout.onTwoLines("Approx. screen scale 1:1,360,000")
+                == "Approx. screen scale\n1:1,360,000"
+        )
+        #expect(MapPositionReadout.onTwoLines("1:500") == "1:500")
+    }
+
     /// The panel is drawn over the search column rather than laid out beside
     /// it, so on a narrow map VoiceOver went on offering the addresses and the
     /// lookup message from behind a panel that had replaced them on screen.

@@ -2,10 +2,11 @@ import XCTest
 
 /// Whether the map's own controls can be reached on a phone held sideways.
 ///
-/// The right-hand rail runs to eleven 44-point targets. In landscape that is
-/// taller than the screen, and the ones that fall off the end are Data
-/// Sources, Save Area and Layers — the route to every licence gate and every
-/// layer that failed. This is the automated half of that claim; the panel is a
+/// The right-hand rail runs to ten 44-point targets. In landscape that is
+/// taller than the screen, and the ones that fall off the end are Offline
+/// Maps, Save Area and More — the saved ground and the route to every licence
+/// gate. Layers opens the rail, so there it has to be reachable on the way
+/// back. This is the automated half of that claim; the panel is a
 /// human check.
 final class ControlReachabilityUITests: XCTestCase {
     private let timeout: TimeInterval = 15
@@ -14,7 +15,7 @@ final class ControlReachabilityUITests: XCTestCase {
     /// the end of a landscape screen. Share, print and the sources sheet live
     /// inside "More Map Actions" now, so the menu control is the reachable
     /// thing.
-    private let endOfRail = ["More Map Actions", "Save Area", "toggle-layers-menu"]
+    private let endOfRail = ["Offline Maps", "Save Area", "More Map Actions"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -49,9 +50,13 @@ final class ControlReachabilityUITests: XCTestCase {
         }
 
         // And the route ends somewhere. Opening the panel is the claim the
-        // Layers control makes.
+        // Layers control makes, from a rail that has just been scrolled to its
+        // other end.
         let layers = app.buttons["toggle-layers-menu"]
-        XCTAssertTrue(app.scroll(layers, into: rail, fullyVisible: true))
+        XCTAssertTrue(
+            app.scroll(layers, into: rail, alsoUpwards: true, fullyVisible: true),
+            "Layers cannot be reached again from the bottom of the rail"
+        )
         XCTAssertTrue(layers.waitForStableFrame(in: rail), "Layers did not settle inside the rail")
         layers.tapRetryingSystemCancel()
         XCTAssertTrue(
@@ -76,10 +81,72 @@ final class ControlReachabilityUITests: XCTestCase {
             app.buttons["Current Location"].waitForHittable(timeout: timeout),
             "the first control is not on screen"
         )
-        XCTAssertTrue(
-            app.buttons["toggle-layers-menu"].waitForHittable(timeout: timeout),
-            "the last control is not on screen in portrait"
-        )
+        for name in ["toggle-layers-menu", "More Map Actions"] {
+            XCTAssertTrue(
+                app.buttons[name].waitForHittable(timeout: timeout),
+                "\(name) is not on screen in portrait"
+            )
+        }
+    }
+
+    /// Every control the resting map offers, in the order it offers them.
+    private let rail = [
+        "Current Location", "Layers",
+        "Turn drive mode on", "Mark My Location", "Record a Track",
+        "Measure Distance", "Measure Area",
+        "Offline Maps", "Save Area", "More Map Actions",
+    ]
+
+    /// The whole rail, by the names VoiceOver says, each a full target, in
+    /// order and clear of the next. And the rest of the resting screen with it:
+    /// the search field, both readings, and the credit with its caveat.
+    ///
+    /// At the largest text size too, where a control that only grew would push
+    /// the others off and one that only stayed put would shrink beside its text.
+    @MainActor
+    func testEveryMapControlIsNamedOrderedAndLargeEnough() throws {
+        for textSize in [nil, "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let size = textSize ?? "the default size"
+            let app = XCUIApplication.launchedForUITests(textSize: textSize)
+            XCTAssertTrue(app.buttons["map-position-readout"].waitForExistence(timeout: 30))
+
+            var previous: (name: String, frame: CGRect)?
+            for name in rail {
+                let control = app.buttons[name]
+                XCTAssertTrue(control.exists, "\(name) is missing at \(size)")
+                let frame = control.frame
+                // Half a point of tolerance for a frame read off a pixel grid.
+                XCTAssertGreaterThanOrEqual(frame.width, 43.5, "\(name) at \(size)")
+                XCTAssertGreaterThanOrEqual(frame.height, 43.5, "\(name) at \(size)")
+                if let previous {
+                    XCTAssertGreaterThanOrEqual(
+                        frame.minY, previous.frame.maxY - 0.5,
+                        "\(name) is not below \(previous.name) at \(size)"
+                    )
+                }
+                previous = (name, frame)
+            }
+
+            let window = app.windows.firstMatch.frame
+            let railFrame = app.scrollViews["map-control-rail"].frame
+            let search = app.textFields["PID, address or shared link"]
+            XCTAssertTrue(search.exists, "there is no search field at \(size)")
+            XCTAssertFalse(search.frame.intersects(railFrame), "search is under the rail at \(size)")
+            for name in ["map-position-readout", "map-scale-readout", "map-attribution"] {
+                let element = app.buttons[name]
+                XCTAssertTrue(element.exists, "\(name) is missing at \(size)")
+                XCTAssertGreaterThanOrEqual(element.frame.height, 43.5, "\(name) at \(size)")
+                XCTAssertTrue(window.contains(element.frame), "\(name) is off screen at \(size)")
+                XCTAssertFalse(
+                    element.frame.intersects(railFrame), "\(name) is under the rail at \(size)"
+                )
+            }
+            XCTAssertTrue(
+                app.buttons["map-attribution"].label.hasSuffix("Boundaries are not a survey"),
+                "the credit lost its caveat: \(app.buttons["map-attribution"].label)"
+            )
+            app.terminate()
+        }
     }
 
     /// The way out of area selection is outside the scrolling part of the

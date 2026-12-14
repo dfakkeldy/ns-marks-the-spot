@@ -153,7 +153,7 @@ struct TrackRecordingHUD: View {
                 .foregroundStyle(.secondary)
         }
         .padding(12)
-        .mapChromeSurface(interactive: true, shadow: nil)
+        .mapChromeSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Track recording")
     }

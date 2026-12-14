@@ -154,7 +154,7 @@ struct MapContainerView: View {
     /// and at an accessibility text size a fixed allowance puts the panel
     /// under the buttons it is meant to sit beside. Starts at the rail's own
     /// unscaled width so the first layout is already clear of it.
-    @State private var controlsWidth: CGFloat = 44
+    @State private var controlsWidth: CGFloat = 48
 
     /// How much of the rail the area-selection controls are holding, so the
     /// scrolling part below them gives up the same amount.
@@ -408,7 +408,7 @@ struct MapContainerView: View {
                         )
                         .frame(maxWidth: Self.searchColumnWidth, alignment: .leading)
                         .padding(.leading, Self.searchColumnLeading)
-                        .padding(.top, 16)
+                        .padding(.top, Self.topChromeInset)
                     }
 
                     Spacer()
@@ -417,14 +417,14 @@ struct MapContainerView: View {
                     // owns the screen, every one of these controls is inert in
                     // that mode, and a rail left at full brightness over the
                     // dimmed map competed with the one task the mode is for.
-                    // Sixteen points below the safe area, not sixty: the
+                    // Eight points below the safe area, not sixty: the
                     // stack already respects the safe area, and the extra
                     // pushed a rail of nine buttons down into the bottom
                     // cards' zone on a 6.1-inch phone.
                     if printFrame == nil {
                         controlColumn
                             .padding(.trailing, 12)
-                            .padding(.top, 16)
+                            .padding(.top, Self.topChromeInset)
                     }
                 }
                 Spacer()
@@ -490,7 +490,7 @@ struct MapContainerView: View {
                         DismissNoticeButton { coverageRecoveryNotice = nil }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .mapChromeSurface(cornerRadius: 8, shadow: nil)
+                    .mapChromeSurface(cornerRadius: 12)
                 }
                 if let locationMessage = controller.locationMessage {
                     // Settings helps only with this app's own settings: its
@@ -519,7 +519,7 @@ struct MapContainerView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .mapChromeSurface(cornerRadius: 8, shadow: nil)
+                    .mapChromeSurface(cornerRadius: 12)
                     // The message describes the map; it must not take taps
                     // from it. The one exception is the button a refusal
                     // carries.
@@ -544,7 +544,7 @@ struct MapContainerView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .mapChromeSurface(cornerRadius: 8, shadow: nil)
+                    .mapChromeSurface(cornerRadius: 12)
                     .allowsHitTesting(isRefusal)
                     .accessibilityElement(children: isRefusal ? .contain : .combine)
                 } else if markLocation.isAcquiring {
@@ -556,7 +556,7 @@ struct MapContainerView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .mapChromeSurface(cornerRadius: 8, shadow: nil)
+                        .mapChromeSurface(cornerRadius: 12)
                         .allowsHitTesting(false)
                         .accessibilityElement(children: .combine)
                 }
@@ -583,7 +583,7 @@ struct MapContainerView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .mapChromeSurface(cornerRadius: 8, shadow: nil)
+                        .mapChromeSurface(cornerRadius: 12)
                         .padding(.horizontal, 16)
                         .frame(maxWidth: compactOverlap ? 140 : .infinity, alignment: .leading)
                         // Under the recording HUD when there is one, as the
@@ -881,6 +881,9 @@ struct MapContainerView: View {
                     // carries the caveat that goes with it.
                     MapScaleBar(controller: controller)
                         .accessibilityHidden(true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .mapChromeSurface(cornerRadius: 12)
 
                     MapPositionReadout(position: mapPosition, screenScale: screenScale)
                 }
@@ -1080,14 +1083,14 @@ struct MapContainerView: View {
                 .font(.subheadline)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .mapChromeSurface(shadow: nil)
+                .mapChromeSurface()
 
             Button("Use Visible Map") {
                 saveVisibleMapArea()
             }
             .buttonStyle(.borderedProminent)
 
-            // On a material of its own. A bordered button's fill is
+            // On a pane of its own. A bordered button's fill is
             // translucent, and red text in a faint red capsule over aerial or
             // a marker's label is the one control in this mode a reader
             // cannot find — which is the way out of it.
@@ -1096,7 +1099,7 @@ struct MapContainerView: View {
             }
             .buttonStyle(.bordered)
             .tint(.red)
-            .background(.regularMaterial, in: Capsule())
+            .mapChromeSurface(in: .capsule)
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -1159,6 +1162,9 @@ struct MapContainerView: View {
     /// the first is how a panel comes to cover something it reports it does
     /// not.
     static let layersPanelWidth: CGFloat = 300
+    /// The search field and the rail hang from here. The field is 44 points
+    /// tall, so it ends eight points above `layersPanelTopInset`.
+    static let topChromeInset: CGFloat = 8
     static let layersPanelRailGap: CGFloat = 24
     static let layersPanelTopInset: CGFloat = 60
     static let layersPanelBottomClearance: CGFloat = 72
@@ -1235,242 +1241,32 @@ struct MapContainerView: View {
 
     /// The rest of the rail, scrolled when it runs past the bottom.
     ///
-    /// Eleven 44-point targets and the space between them are taller than a
-    /// phone held sideways, and the ones that fall off the end are Data
-    /// Sources, Save Area and Layers: the route to every licence gate, every
-    /// layer that failed, and the panel itself. The browser scrolls its own
-    /// rail for the same reason.
+    /// Ten 44-point targets and the space between them are taller than a
+    /// phone held sideways, and the ones that fall off the end are Offline
+    /// Maps, Save Area and More: the saved ground, and the route to every
+    /// licence gate. The browser scrolls its own rail for the same reason.
     ///
     /// Sized to its content rather than to the height it is offered. A
     /// scroll view that took the whole side of the screen would take the
     /// map's vertical drags with it, in a strip where there is usually
     /// nothing to scroll.
+    ///
+    /// Where am I and Layers come first and stand alone: they are the two
+    /// controls a reader outdoors reaches for, and first is also what stays on
+    /// screen when the rail is taller than it. The rest sit in panes by what
+    /// they are for — out on the ground, measuring, and keeping.
     private var scrollingControls: some View {
         ScrollView(.vertical) {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                locationControl
+                layersControl
+
                 CompassResetButton(controller: controller, reduceMotion: reduceMotion)
                     .disabled(isSelectingSaveArea)
 
-                Button {
-                    // The panel covers the ground the dot is about to be put
-                    // on, as it would cover a shape being drawn.
-                    if isLayersMenuExpanded {
-                        withAnimation(
-                            .spring(response: 0.35, dampingFraction: 0.85)
-                                .unlessReduced(reduceMotion)
-                        ) {
-                            isLayersMenuExpanded = false
-                        }
-                    }
-                    controller.animatesLocate = !reduceMotion
-                    controller.showsUserLocation = true
-                    controller.centerOnUserLocation()
-                } label: {
-                    LocationButtonIcon(controller: controller)
-                }
-                .accessibilityLabel("Current Location")
-                .disabled(isSelectingSaveArea)
-
-                Button {
-                    driveModeEnabled = !driveModeVM.isOn
-                    applyDriveMode(driveModeEnabled)
-                } label: {
-                    MapControlIcon(systemName: "car.fill", isActive: driveModeVM.isOn)
-                }
-                .accessibilityLabel(driveModeVM.isOn ? "Turn drive mode off" : "Turn drive mode on")
-                .disabled(isSelectingSaveArea)
-
-                Button {
-                    // Registered with the session on the tap itself, before
-                    // the task that finds the fix has run: a scene change
-                    // between the two would otherwise drain nothing and let
-                    // the mark run unowned while the app is away.
-                    let destination = editSession
-                    let operation = destination?.beginOperation()
-                    // And, session or not, the mark holds a background
-                    // assertion from the tap: a fix can take ten seconds, and
-                    // a Field-notes write put away with the app was lost.
-                    let application = UIApplication.shared
-                    final class TokenBox: @unchecked Sendable { var value = UIBackgroundTaskIdentifier.invalid }
-                    let box = TokenBox()
-                    box.value = application.beginBackgroundTask(withName: "mark-my-location") {
-                        application.endBackgroundTask(box.value)
-                        box.value = .invalid
-                    }
-                    Task {
-                        await markMyLocation(destination: destination, operation: operation)
-                        if box.value != .invalid {
-                            application.endBackgroundTask(box.value)
-                            box.value = .invalid
-                        }
-                    }
-                } label: {
-                    MapControlIcon(systemName: "mappin.and.ellipse")
-                }
-                .accessibilityLabel("Mark My Location")
-                .accessibilityIdentifier("mark-my-location")
-                // Off while Done is saving: the session takes no mark then,
-                // and "the layer changed" would not be what happened.
-                .disabled(isSelectingSaveArea || markLocation.isAcquiring || editSession?.isEnding == true)
-
-                Button { startTrackRecording() } label: {
-                    MapControlIcon(
-                        systemName: recorder.isActive ? "record.circle.fill" : "record.circle",
-                        tint: .red,
-                        isActive: recorder.isActive
-                    )
-                }
-                .accessibilityLabel("Record a Track")
-                .accessibilityIdentifier("record-track")
-                // While a recording runs, the HUD owns pause and stop; the
-                // rail button just shows the mode is on — in the value as much
-                // as the fill. Dimmed is not a state, and a paused recorder is
-                // not recording, so the value says what the HUD says. It says
-                // the same for a start that was refused: the HUD is on screen
-                // reading "Recording not started" while the button, still
-                // enabled, would otherwise have nothing to say at all.
-                .accessibilityValue(recorderState)
-                .disabled(isSelectingSaveArea || recorder.isActive || isSavingCoverage)
-
-                // Two buttons rather than one with a mode, as on the
-                // web: distance and area are different questions, and a
-                // single toggle would make asking the second one a
-                // two-step operation.
-                ForEach(MeasureSession.Mode.allCases, id: \.self) { mode in
-                    Button {
-                        toggleMeasuring(mode)
-                    } label: {
-                        MapControlIcon(
-                            systemName: Self.measureSymbol(mode),
-                            isActive: measure?.mode == mode
-                        )
-                    }
-                    .accessibilityLabel(
-                        mode == .distance ? "Measure Distance" : "Measure Area"
-                    )
-                    .accessibilityIdentifier("measure-\(mode.rawValue)")
-                    .accessibilityAddTraits(measure?.mode == mode ? .isSelected : [])
-                    // Editing owns the map's taps while it is open, so
-                    // offering to measure would offer something that
-                    // cannot happen.
-                    .disabled(isSelectingSaveArea || editSession != nil)
-                }
-
-                Button {
-                    cancelBoundsSelection()
-                    navigationModel.activeSheet = .offlineStorage
-                } label: {
-                    MapControlIcon(systemName: "externaldrive")
-                }
-                .accessibilityLabel("Offline Maps")
-                .disabled(isSelectingSaveArea)
-
-                // One list at a time, as the web renders one panel at a
-                // time. Both on screen at once would let a reader pick a
-                // dated result out of one list while the map beside it is
-                // answering the other question. Neither, until the reader
-                // has asked for tax-sale information at all.
-                if !overlayVM.showsTaxSale {
-                    EmptyView()
-                } else if overlayVM.mapRecordMode == .current {
-                Button {
-                    cancelBoundsSelection()
-                    navigationModel.activeSheet = .taxSaleNotices
-                } label: {
-                    MapControlIcon(systemName: "banknote")
-                }
-                .accessibilityLabel("Tax-sale Notices")
-                .disabled(isSelectingSaveArea)
-                } else {
-                Button {
-                    cancelBoundsSelection()
-                    navigationModel.activeSheet = .historicalTaxSales
-                } label: {
-                    MapControlIcon(systemName: "clock.arrow.circlepath", tint: .purple)
-                }
-                .accessibilityLabel("Historical Tax-sale Records")
-                .disabled(isSelectingSaveArea)
-                }
-
-                // Share, print and info live behind one control. Nine
-                // always-visible circles was the heaviest rail an app of this
-                // kind carries, it nearly filled an SE-class screen, and these
-                // three are occasional actions rather than map modes — every
-                // mode toggle stays a top-level control, and the menu costs
-                // one extra tap on the rail's least-used third.
-                Menu {
-                    Button {
-                        share = SharePayload(url: overlayVM.shareURL ?? OverlayViewModel.webMapURL)
-                    } label: {
-                        Label("Share This Map View", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier("share-map-view")
-
-                    Button {
-                        cancelBoundsSelection()
-                        controller.beginPrintFraming()
-                        printFrame = .default
-                    } label: {
-                        Label("Export This Map As A PDF", systemImage: "printer")
-                    }
-                    .accessibilityIdentifier("export-map-pdf")
-
-                    Button {
-                        cancelBoundsSelection()
-                        navigationModel.activeSheet = .info
-                    } label: {
-                        Label("Data Sources and Licenses", systemImage: "info.circle")
-                    }
-                } label: {
-                    MapControlIcon(systemName: "ellipsis")
-                }
-                .accessibilityLabel("More Map Actions")
-                .accessibilityIdentifier("more-map-actions")
-                .disabled(isSelectingSaveArea)
-
-                Button {
-                    beginSaveAreaSelection()
-                } label: {
-                    MapControlIcon(
-                        systemName: isSelectingSaveArea
-                            ? "square.dashed.inset.filled" : "square.dashed",
-                        isActive: isSelectingSaveArea
-                    )
-                }
-                .accessibilityLabel("Save Area")
-                // Dimmed by the mode it just started, which on its own reads
-                // as a broken control rather than an armed one.
-                .accessibilityValue(isSelectingSaveArea ? "Selecting an area" : "")
-                // Not over an edit: the selection and the crosshair both
-                // claim the map, as Layers and Measure already know.
-                .disabled(isSelectingSaveArea || editSession != nil)
-
-                Button {
-                    withAnimation(
-                        .spring(response: 0.35, dampingFraction: 0.85)
-                            .unlessReduced(reduceMotion)
-                    ) {
-                        isLayersMenuExpanded.toggle()
-                    }
-                } label: {
-                    MapControlIcon(
-                        systemName: isLayersMenuExpanded
-                            ? "square.3.stack.3d.middle.filled" : "square.3.stack.3d",
-                        isActive: isLayersMenuExpanded
-                    )
-                }
-                .accessibilityLabel("Layers")
-                .accessibilityIdentifier("toggle-layers-menu")
-                // The control is named and the panel's state is the value.
-                // "Toggle Layers Menu" named the gesture and the menu rather
-                // than the thing, and open and closed sounded identical when
-                // the fill was the only state. Identified so a later change of
-                // wording does not move the tests' handle on it.
-                .accessibilityValue(isLayersMenuExpanded ? "Open" : "Closed")
-                // Not while editing, as the measure buttons are not: the
-                // panel's first map tap closes it instead of drawing, and its
-                // Edit rows would end the session under the reader's feet.
-                .disabled(isSelectingSaveArea || editSession != nil)
+                MapControlGroup { groundControls }
+                MapControlGroup { measureControls }
+                MapControlGroup { keepingControls }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 controlsHeight = height
@@ -1490,8 +1286,11 @@ struct MapContainerView: View {
         // measured when they appear and never unmeasured, so subtracting it
         // unconditionally would leave the rail short for the rest of the
         // session over controls that are no longer there.
-        .frame(height: controlsHeight > 0
-            ? min(controlsHeight, max(88, mapHeight - 132 - shownSaveAreaHeight)) : nil)
+        .frame(height: controlsHeight > 0 ? min(controlsHeight, railRoom) : nil)
+        // The clip is what keeps a scrolled rail inside its strip, and it also
+        // shaves the panes' shadows off down both sides. So it applies only
+        // while there is something to scroll.
+        .scrollClipDisabled(controlsHeight <= railRoom)
         // And no wider than those buttons. A scroll view takes the width it is
         // offered, and in this row that is a share of whatever the search field
         // leaves, split with the spacer beside it — so the rail can be laid out
@@ -1502,6 +1301,250 @@ struct MapContainerView: View {
         // edge lands on Layers, Save Area and More, and the rest of the strip
         // takes the map's vertical drags beside them.
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// The tallest the scrolling rail may be, over a map this tall.
+    private var railRoom: CGFloat {
+        max(88, mapHeight - 132 - shownSaveAreaHeight)
+    }
+
+    private var locationControl: some View {
+        Button {
+            // The panel covers the ground the dot is about to be put
+            // on, as it would cover a shape being drawn.
+            if isLayersMenuExpanded {
+                withAnimation(
+                    .spring(response: 0.35, dampingFraction: 0.85)
+                        .unlessReduced(reduceMotion)
+                ) {
+                    isLayersMenuExpanded = false
+                }
+            }
+            controller.animatesLocate = !reduceMotion
+            controller.showsUserLocation = true
+            controller.centerOnUserLocation()
+        } label: {
+            LocationButtonIcon(controller: controller)
+        }
+        .accessibilityLabel("Current Location")
+        .disabled(isSelectingSaveArea)
+    }
+
+    private var layersControl: some View {
+        Button {
+            withAnimation(
+                .spring(response: 0.35, dampingFraction: 0.85)
+                    .unlessReduced(reduceMotion)
+            ) {
+                isLayersMenuExpanded.toggle()
+            }
+        } label: {
+            MapControlIcon(
+                systemName: isLayersMenuExpanded
+                    ? "square.3.stack.3d.middle.filled" : "square.3.stack.3d",
+                isActive: isLayersMenuExpanded,
+                placement: .alone
+            )
+        }
+        .accessibilityLabel("Layers")
+        .accessibilityIdentifier("toggle-layers-menu")
+        // The control is named and the panel's state is the value.
+        // "Toggle Layers Menu" named the gesture and the menu rather
+        // than the thing, and open and closed sounded identical when
+        // the fill was the only state. Identified so a later change of
+        // wording does not move the tests' handle on it.
+        .accessibilityValue(isLayersMenuExpanded ? "Open" : "Closed")
+        // Not while editing, as the measure buttons are not: the
+        // panel's first map tap closes it instead of drawing, and its
+        // Edit rows would end the session under the reader's feet.
+        .disabled(isSelectingSaveArea || editSession != nil)
+    }
+
+    /// What a reader does while standing on the ground: drive it, mark it,
+    /// record the way across it.
+    @ViewBuilder
+    private var groundControls: some View {
+        Button {
+            driveModeEnabled = !driveModeVM.isOn
+            applyDriveMode(driveModeEnabled)
+        } label: {
+            MapControlIcon(systemName: "car.fill", isActive: driveModeVM.isOn)
+        }
+        .accessibilityLabel(driveModeVM.isOn ? "Turn drive mode off" : "Turn drive mode on")
+        .disabled(isSelectingSaveArea)
+
+        Button {
+            // Registered with the session on the tap itself, before
+            // the task that finds the fix has run: a scene change
+            // between the two would otherwise drain nothing and let
+            // the mark run unowned while the app is away.
+            let destination = editSession
+            let operation = destination?.beginOperation()
+            // And, session or not, the mark holds a background
+            // assertion from the tap: a fix can take ten seconds, and
+            // a Field-notes write put away with the app was lost.
+            let application = UIApplication.shared
+            final class TokenBox: @unchecked Sendable { var value = UIBackgroundTaskIdentifier.invalid }
+            let box = TokenBox()
+            box.value = application.beginBackgroundTask(withName: "mark-my-location") {
+                application.endBackgroundTask(box.value)
+                box.value = .invalid
+            }
+            Task {
+                await markMyLocation(destination: destination, operation: operation)
+                if box.value != .invalid {
+                    application.endBackgroundTask(box.value)
+                    box.value = .invalid
+                }
+            }
+        } label: {
+            MapControlIcon(systemName: "mappin.and.ellipse")
+        }
+        .accessibilityLabel("Mark My Location")
+        .accessibilityIdentifier("mark-my-location")
+        // Off while Done is saving: the session takes no mark then,
+        // and "the layer changed" would not be what happened.
+        .disabled(isSelectingSaveArea || markLocation.isAcquiring || editSession?.isEnding == true)
+
+        Button { startTrackRecording() } label: {
+            MapControlIcon(
+                systemName: recorder.isActive ? "record.circle.fill" : "record.circle",
+                tint: MapChrome.record,
+                isActive: recorder.isActive
+            )
+        }
+        .accessibilityLabel("Record a Track")
+        .accessibilityIdentifier("record-track")
+        // While a recording runs, the HUD owns pause and stop; the
+        // rail button just shows the mode is on — in the value as much
+        // as the fill. Dimmed is not a state, and a paused recorder is
+        // not recording, so the value says what the HUD says. It says
+        // the same for a start that was refused: the HUD is on screen
+        // reading "Recording not started" while the button, still
+        // enabled, would otherwise have nothing to say at all.
+        .accessibilityValue(recorderState)
+        .disabled(isSelectingSaveArea || recorder.isActive || isSavingCoverage)
+    }
+
+    @ViewBuilder
+    private var measureControls: some View {
+        // Two buttons rather than one with a mode, as on the
+        // web: distance and area are different questions, and a
+        // single toggle would make asking the second one a
+        // two-step operation.
+        ForEach(MeasureSession.Mode.allCases, id: \.self) { mode in
+            Button {
+                toggleMeasuring(mode)
+            } label: {
+                MapControlIcon(
+                    systemName: Self.measureSymbol(mode),
+                    isActive: measure?.mode == mode
+                )
+            }
+            .accessibilityLabel(
+                mode == .distance ? "Measure Distance" : "Measure Area"
+            )
+            .accessibilityIdentifier("measure-\(mode.rawValue)")
+            .accessibilityAddTraits(measure?.mode == mode ? .isSelected : [])
+            // Editing owns the map's taps while it is open, so
+            // offering to measure would offer something that
+            // cannot happen.
+            .disabled(isSelectingSaveArea || editSession != nil)
+        }
+    }
+
+    /// What is kept and where the rest is: saved maps, the area to save, the
+    /// tax-sale list when there is one, and everything occasional.
+    @ViewBuilder
+    private var keepingControls: some View {
+        Button {
+            cancelBoundsSelection()
+            navigationModel.activeSheet = .offlineStorage
+        } label: {
+            MapControlIcon(systemName: "externaldrive")
+        }
+        .accessibilityLabel("Offline Maps")
+        .disabled(isSelectingSaveArea)
+
+        Button {
+            beginSaveAreaSelection()
+        } label: {
+            MapControlIcon(
+                systemName: isSelectingSaveArea
+                    ? "square.dashed.inset.filled" : "square.dashed",
+                isActive: isSelectingSaveArea
+            )
+        }
+        .accessibilityLabel("Save Area")
+        // Dimmed by the mode it just started, which on its own reads
+        // as a broken control rather than an armed one.
+        .accessibilityValue(isSelectingSaveArea ? "Selecting an area" : "")
+        // Not over an edit: the selection and the crosshair both
+        // claim the map, as Layers and Measure already know.
+        .disabled(isSelectingSaveArea || editSession != nil)
+
+        // One list at a time, as the web renders one panel at a
+        // time. Both on screen at once would let a reader pick a
+        // dated result out of one list while the map beside it is
+        // answering the other question. Neither, until the reader
+        // has asked for tax-sale information at all.
+        if !overlayVM.showsTaxSale {
+            EmptyView()
+        } else if overlayVM.mapRecordMode == .current {
+        Button {
+            cancelBoundsSelection()
+            navigationModel.activeSheet = .taxSaleNotices
+        } label: {
+            MapControlIcon(systemName: "banknote")
+        }
+        .accessibilityLabel("Tax-sale Notices")
+        .disabled(isSelectingSaveArea)
+        } else {
+        Button {
+            cancelBoundsSelection()
+            navigationModel.activeSheet = .historicalTaxSales
+        } label: {
+            MapControlIcon(systemName: "clock.arrow.circlepath", tint: MapChrome.historical)
+        }
+        .accessibilityLabel("Historical Tax-sale Records")
+        .disabled(isSelectingSaveArea)
+        }
+
+        // Share, print and info live behind one control. Nine
+        // always-visible buttons was the heaviest rail an app of this
+        // kind carries, it nearly filled an SE-class screen, and these
+        // three are occasional actions rather than map modes — every
+        // mode toggle stays a top-level control, and the menu costs
+        // one extra tap on the rail's least-used third.
+        Menu {
+            Button {
+                share = SharePayload(url: overlayVM.shareURL ?? OverlayViewModel.webMapURL)
+            } label: {
+                Label("Share This Map View", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("share-map-view")
+
+            Button {
+                cancelBoundsSelection()
+                controller.beginPrintFraming()
+                printFrame = .default
+            } label: {
+                Label("Export This Map As A PDF", systemImage: "printer")
+            }
+            .accessibilityIdentifier("export-map-pdf")
+
+            Button {
+                cancelBoundsSelection()
+                navigationModel.activeSheet = .info
+            } label: {
+                Label("Data Sources and Licenses", systemImage: "info.circle")
+            }
+        } label: {
+            MapControlIcon(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More Map Actions")
+        .accessibilityIdentifier("more-map-actions")
+        .disabled(isSelectingSaveArea)
     }
 
     /// The ground the frame covers as the map stands right now.
@@ -3650,6 +3693,33 @@ private struct BulkPlacementDraft: Identifiable {
     var payloads: [String: UserVectorsViewModel.PhotoPlacement]
 }
 
+/// Controls that belong together, in one pane with a line between them.
+///
+/// The line is drawn over each control rather than laid out between two, so a
+/// group is exactly as tall as the targets in it and a control that is not on
+/// offer leaves no gap or doubled line behind.
+private struct MapControlGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { controls in
+                ForEach(controls) { control in
+                    control.overlay(alignment: .top) {
+                        if control.id != controls.first?.id {
+                            Rectangle()
+                                .fill(MapChrome.divider)
+                                .frame(height: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
+        }
+        .mapChromeSurface(cornerRadius: 14)
+    }
+}
+
 /// The one visual identity for the map control rail.
 ///
 /// Extracted because ten hand-copies of the same nine-modifier chain made any
@@ -3657,53 +3727,60 @@ private struct BulkPlacementDraft: Identifiable {
 /// at 18 pt in fixed 44 pt frames, leaving the primary map controls the only
 /// part of the app that ignored the reader's Dynamic Type setting.
 private struct MapControlIcon: View {
+    /// Where the control sits, which decides who draws the pane under it.
+    enum Placement {
+        /// In a `MapControlGroup`, which draws one pane for all of them.
+        case grouped
+        /// On its own, on a round pane a little larger than the others.
+        case alone
+        /// The same, always filled: the one control the eye should land on.
+        case primary
+    }
+
     let systemName: String
-    var tint: Color = .blue
+    var tint: Color = MapChrome.glyph
     var isActive = false
     /// A spinner in place of the glyph, for the span between a tap and its
     /// answer.
     var isBusy = false
+    var placement: Placement = .grouped
 
     /// Scaled with the reader's type size, capped by the metric's own curve:
     /// the control grows enough to match large text without the rail
     /// swallowing the map.
     @ScaledMetric(relativeTo: .title3) private var glyphSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .title3) private var scaledDiameter: CGFloat = 44
+    @ScaledMetric(relativeTo: .title3) private var scaledSide: CGFloat = 44
 
     /// Scales up with large text, never down: 44 points is the floor for a
     /// control, whatever the text size.
-    private var diameter: CGFloat { max(44, scaledDiameter) }
+    private var side: CGFloat {
+        max(44, scaledSide) + (placement == .grouped ? 0 : 4)
+    }
+
+    private var isFilled: Bool { isActive || placement == .primary }
 
     var body: some View {
-        Image(systemName: systemName)
+        let icon = Image(systemName: systemName)
             .font(.system(size: glyphSize, weight: .semibold))
-            .foregroundStyle(isActive ? Color.white : tint)
+            .foregroundStyle(isFilled ? Color.white : tint)
             .opacity(isBusy ? 0 : 1)
             .overlay {
                 if isBusy {
                     ProgressView()
-                        .tint(isActive ? Color.white : tint)
+                        .tint(isFilled ? Color.white : tint)
                 }
             }
-            .frame(width: diameter, height: diameter)
-            // The active fill stays under the surface either way: it is what
-            // says the tool is armed, and glass is a treatment for the pane
-            // rather than a replacement for what the pane is saying.
-            //
-            // Shaped, not a rectangle. The pre-26 branch clips the whole
-            // result to a circle so a square fill never showed; `glassEffect`
-            // draws a shaped layer BEHIND the view and clips nothing, so on
-            // iOS 26 the blue would have sat square behind a round pane.
-            .background(
-                Circle().fill(isActive ? Color.blue : Color.primary.opacity(0.001))
+            .frame(width: side, height: side)
+            .contentShape(Rectangle())
+
+        switch placement {
+        case .grouped:
+            icon.background(isFilled ? MapChrome.accent : Color.clear)
+        case .alone, .primary:
+            icon.mapChromeSurface(
+                in: .circle, fill: isFilled ? MapChrome.accent : MapChrome.paper
             )
-            // Interactive, and round: these are the controls the reader
-            // actually presses, and the shape is the shape.
-            .mapChromeSurface(
-                shape: .circle,
-                interactive: true,
-                shadow: (0.15, 4, 2)
-            )
+        }
     }
 }
 
@@ -3770,8 +3847,7 @@ private struct PlacementReticle: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(.regularMaterial)
-        .clipShape(.rect(cornerRadius: 6))
+        .mapChromeSurface(cornerRadius: 8)
     }
 
     /// Whether the readout fits with the button inside the uncovered map;
@@ -3908,7 +3984,9 @@ private struct PlacementReticle: View {
 /// The location button's glyph: idle, searching, following, heading-up.
 ///
 /// The states Maps taught every iPhone user, so the same button reads the
-/// same way here. Its own leaf view so the container's body is not
+/// same way here: an outlined arrow while the map is not following, a solid
+/// one while it is. The button itself is filled in every state, so the arrow
+/// is what carries the difference. Its own leaf view so the container's body is not
 /// re-evaluated for a state only this glyph draws.
 private struct LocationButtonIcon: View {
     let controller: MapController
@@ -3918,16 +3996,16 @@ private struct LocationButtonIcon: View {
         case .idle:
             // "Not following" rather than "Off": after a pan the dot is still
             // on the map and still updating; only the following stopped.
-            MapControlIcon(systemName: "location")
+            MapControlIcon(systemName: "location", placement: .primary)
                 .accessibilityValue("Not following")
         case .searching:
-            MapControlIcon(systemName: "location", isBusy: true)
+            MapControlIcon(systemName: "location", isBusy: true, placement: .primary)
                 .accessibilityValue("Finding your location")
         case .following:
-            MapControlIcon(systemName: "location.fill", isActive: true)
+            MapControlIcon(systemName: "location.fill", isActive: true, placement: .primary)
                 .accessibilityValue("Following")
         case .heading:
-            MapControlIcon(systemName: "location.north.line.fill", isActive: true)
+            MapControlIcon(systemName: "location.north.line.fill", isActive: true, placement: .primary)
                 .accessibilityValue("Following, heading up")
         }
     }
@@ -3978,7 +4056,7 @@ private struct CompassResetButton: View {
                     controller.resetHeading()
                 }
             } label: {
-                MapControlIcon(systemName: "compass.fill")
+                MapControlIcon(systemName: "compass.fill", placement: .alone)
                     .rotationEffect(.degrees(-controller.mapHeading))
             }
             .accessibilityLabel("Reset Map Heading")

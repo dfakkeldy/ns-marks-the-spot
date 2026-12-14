@@ -44,7 +44,7 @@ struct DriveStatusChip: View {
             if let notice = model.manualNotice { Text(notice) }
             if model.output.notDrawn > 0 { Text("\(model.output.notDrawn) more sheets here are not drawn.") }
         }
-        .font(.caption).padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .font(.caption).padding(10).mapChromeSurface(cornerRadius: 12)
         .accessibilityElement(children: .combine)
     }
 }

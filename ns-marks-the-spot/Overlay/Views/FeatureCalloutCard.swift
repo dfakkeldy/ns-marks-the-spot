@@ -113,7 +113,7 @@ struct FeatureCalloutCard: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .padding(12)
-        .mapChromeSurface(shadow: nil)
+        .mapChromeSurface()
     }
 }
 
