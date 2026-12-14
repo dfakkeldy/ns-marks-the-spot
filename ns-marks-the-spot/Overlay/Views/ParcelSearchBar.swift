@@ -82,7 +82,7 @@ struct ParcelSearchBar: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MapChrome.glyph)
 
                 // A default keyboard rather than a numeric one: the field takes
                 // civic addresses as well as PIDs, and offering digits only
@@ -92,9 +92,17 @@ struct ParcelSearchBar: View {
                 // advertisement it gets: nothing routes a web link into this
                 // app, so a reader who was sent a view has no way to guess that
                 // pasting it here opens it.
-                TextField("PID, address or shared link", text: query)
+                //
+                // Drawn in the chrome's own ink: the system's placeholder grey
+                // is about 2:1 on white, which is no advertisement outdoors.
+                TextField(
+                    "PID, address or shared link", text: query,
+                    prompt: Text("PID, address or shared link")
+                        .foregroundStyle(MapChrome.quietInk)
+                )
                     .textFieldStyle(.plain)
                     .font(.subheadline)
+                    .foregroundStyle(MapChrome.ink)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
@@ -111,16 +119,19 @@ struct ParcelSearchBar: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MapChrome.quietInk)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    // The target reaches the end of the field; the cross stays
+                    // where it was.
+                    .padding(.trailing, -14)
                     .accessibilityLabel("Clear parcel search")
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(.regularMaterial)
-            .clipShape(.rect(cornerRadius: 12))
-            .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .mapChromeSurface(in: .capsule)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 fieldHeight = height
             }
@@ -174,9 +185,7 @@ struct ParcelSearchBar: View {
                     .font(.footnote)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(.regularMaterial)
-                    .clipShape(.rect(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.12), radius: 3, x: 0, y: 1)
+                    .mapChromeSurface(cornerRadius: 12)
                     .accessibilityIdentifier("parcel-lookup-message")
                     // Fixed size in the vertical direction only: a message can
                     // run to two lines, and truncating it would drop the half
@@ -194,9 +203,7 @@ struct ParcelSearchBar: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(.regularMaterial)
-                    .clipShape(.rect(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.12), radius: 3, x: 0, y: 1)
+                    .mapChromeSurface(cornerRadius: 12)
                     .accessibilityIdentifier("shared-link-notice")
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -237,9 +244,7 @@ struct ParcelSearchBar: View {
                 Divider().padding(.leading, 12)
             }
         }
-        .background(.regularMaterial)
-        .clipShape(.rect(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
+        .mapChromeSurface(cornerRadius: 12)
         .accessibilityIdentifier("civic-address-results")
     }
 

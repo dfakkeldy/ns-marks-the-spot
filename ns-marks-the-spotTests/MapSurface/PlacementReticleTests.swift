@@ -1,5 +1,6 @@
 import GeoCore
 import MapKit
+import SwiftUI
 import Testing
 
 @testable import ns_marks_the_spot
@@ -179,6 +180,29 @@ struct PlacementReticleTests {
             MapContainerView.layersPanelHeight(mapHeight: 0)
                 == MapContainerView.layersPanelUnmeasuredHeight
         )
+    }
+
+    /// SwiftUI resolves these on its render thread during an animation. A
+    /// provider that had drifted back onto the main actor traps here.
+    @Test func theChromeColoursResolveOffTheMainActor() async {
+        let isWhite = await Task.detached {
+            var white: CGFloat = 0
+            UIColor(MapChrome.paper)
+                .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+                .getWhite(&white, alpha: nil)
+            return white > 0.99
+        }.value
+        #expect(isWhite)
+    }
+
+    /// The ratio goes on the second line whole, and a label with nowhere to
+    /// break is left alone.
+    @Test func theScaleReadoutBreaksBeforeTheRatio() {
+        #expect(
+            MapPositionReadout.onTwoLines("Approx. screen scale 1:1,360,000")
+                == "Approx. screen scale\n1:1,360,000"
+        )
+        #expect(MapPositionReadout.onTwoLines("1:500") == "1:500")
     }
 
     /// The panel is drawn over the search column rather than laid out beside

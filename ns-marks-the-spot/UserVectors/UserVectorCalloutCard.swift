@@ -126,7 +126,7 @@ struct UserVectorCalloutCard: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .padding(12)
-        .mapChromeSurface(shadow: nil)
+        .mapChromeSurface()
         .fullScreenCover(item: $lightbox) { photo in
             PhotoLightboxView(
                 title: photo.title,

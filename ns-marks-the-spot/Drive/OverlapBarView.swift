@@ -23,7 +23,7 @@ struct OverlapBarView: View {
         VStack(spacing: 6) {
             Text("\(model.insideCount) sheets here")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MapChrome.quietInk)
             ViewThatFits(in: .vertical) {
                 sheetTitle
                 ScrollView { sheetTitle }
@@ -58,7 +58,7 @@ struct OverlapBarView: View {
             if !catalogues.canEdit { Text("Catalogue order is unavailable.").font(.system(size: max(18, textSize))) }
         }
         .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .mapChromeSurface(cornerRadius: 12)
     }
 
     private var sheetTitle: some View {

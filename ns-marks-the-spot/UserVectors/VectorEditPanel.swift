@@ -356,10 +356,7 @@ struct VectorEditPanel: View {
             }
         }
         .padding(12)
-        // Interactive: this one is worked on rather than read, so on iOS 26
-        // the glass under it reacts to touch the way the system's own panels
-        // do.
-        .mapChromeSurface(interactive: true, shadow: nil)
+        .mapChromeSurface()
         .allowsHitTesting(!session.isEnding)
         .onAppear {
             layerName = session.record?.name ?? ""

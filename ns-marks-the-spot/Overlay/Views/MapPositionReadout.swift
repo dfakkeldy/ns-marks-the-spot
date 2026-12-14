@@ -21,55 +21,32 @@ struct MapPositionReadout: View {
     @State private var isShowingScaleCaveat = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            coordinate
-            if let screenScale {
-                Button {
-                    isShowingScaleCaveat = true
-                } label: {
-                    // Leading, not full width: this corner is measured for
-                    // the ornament inset below the map, and a greedy chip
-                    // would push the readout across it.
-                    Text(screenScale)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 44, alignment: .leading)
-                        .background(.regularMaterial)
-                        .clipShape(.rect(cornerRadius: 8))
-                        .contentShape(Rectangle())
+        // One pane for the two readings, side by side so that each is its own
+        // 44-point target without the pair taking two rows of map. Stacked
+        // only where the screen or the text size leaves no room for that.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                coordinate
+                if let screenScale {
+                    scale(screenScale, wraps: true)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(MapChrome.divider)
+                                .frame(width: 1)
+                                .allowsHitTesting(false)
+                        }
                 }
-                .accessibilityLabel(screenScale)
-                .accessibilityHint("How accurate this is")
-                .accessibilityIdentifier("map-scale-readout")
-                .popover(isPresented: $isShowingScaleCaveat) {
-                    Text(DisplayScale.caveat)
-                        .font(.footnote)
-                        .padding()
-                        .frame(maxWidth: 280)
-                        .presentationCompactAdaptation(.popover)
+            }
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 0) {
+                coordinate
+                if let screenScale {
+                    scale(screenScale, wraps: false)
                 }
             }
         }
-    }
-
-    private var coordinate: some View {
-        Button {
-            UIPasteboard.general.string = position.coordinateText
-            hasCopied = true
-        } label: {
-            Text(hasCopied ? "Copied" : position.readoutText)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.regularMaterial)
-                .clipShape(.rect(cornerRadius: 8))
-        }
-        .accessibilityLabel("Copy Map Centre Coordinates")
-        .accessibilityValue(position.readoutText)
-        .accessibilityIdentifier("map-position-readout")
+        .foregroundStyle(MapChrome.ink)
+        .mapChromeSurface(cornerRadius: 12)
         // Two seconds, as on the web, then back to the coordinate. The
         // confirmation replaces the readout rather than sitting beside it, so
         // it cannot be left standing over a position that has since moved.
@@ -84,5 +61,59 @@ struct MapPositionReadout: View {
         .onChange(of: position) { _, _ in
             hasCopied = false
         }
+    }
+
+    private func scale(_ text: String, wraps: Bool) -> some View {
+        Button {
+            isShowingScaleCaveat = true
+        } label: {
+            Text(wraps ? Self.onTwoLines(text) : text)
+                .font(.caption.monospacedDigit())
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityHint("How accurate this is")
+        .accessibilityIdentifier("map-scale-readout")
+        .popover(isPresented: $isShowingScaleCaveat) {
+            Text(DisplayScale.caveat)
+                .font(.footnote)
+                .padding()
+                .frame(maxWidth: 280)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// The words on one line and the ratio on the next, so that the break
+    /// never falls inside the number.
+    static func onTwoLines(_ scale: String) -> String {
+        guard let gap = scale.lastIndex(of: " ") else { return scale }
+        return scale[..<gap] + "\n" + scale[scale.index(after: gap)...]
+    }
+
+    private var coordinate: some View {
+        Button {
+            UIPasteboard.general.string = position.coordinateText
+            hasCopied = true
+        } label: {
+            // The coordinate keeps its place while the confirmation stands
+            // over it, so the pane does not shrink and grow around the tap.
+            Text(position.readoutText)
+                .opacity(hasCopied ? 0 : 1)
+                .overlay(alignment: .leading) {
+                    if hasCopied { Text("Copied") }
+                }
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Copy Map Centre Coordinates")
+        .accessibilityValue(position.readoutText)
+        .accessibilityIdentifier("map-position-readout")
     }
 }

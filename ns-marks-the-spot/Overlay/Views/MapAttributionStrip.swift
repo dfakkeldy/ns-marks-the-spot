@@ -58,26 +58,31 @@ struct MapAttributionStrip: View {
                     // screen at once.
                     Text(ActiveAttribution.summary(for: credits))
                         .font(.footnote)
-                        .foregroundStyle(.primary)
-                        // Two lines collapsed, not one: the line carries both
-                        // the OpenStreetMap credit its tile policy requires
-                        // and the boundaries caveat, and at one line it never
-                        // rendered whole on any phone width.
-                        .lineLimit(isExpanded ? nil : 2)
+                        .foregroundStyle(MapChrome.ink)
+                        // As many lines as it takes, which is two for the map
+                        // as it opens. The caveat is the end of the sentence,
+                        // so any limit here cuts the caveat first: at two lines
+                        // a long collection name left "Bo…" of it.
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
 
                     if !credits.isEmpty {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(MapChrome.ink)
                     }
                 }
                 // The whole strip is the control, not only the words in it.
                 // Collapsed, this line is the way into every licence the map
                 // is relying on, and the gap beside the chevron used to
                 // swallow the tap that went for it.
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                // Collapsed, the line is capped so that the whole of it fits
+                // over a map that is still worth looking at. Opening the strip
+                // gives the reader their own size back.
+                .dynamicTypeSize(...(isExpanded ? .accessibility5 : .accessibility1))
             }
             .buttonStyle(.plain)
             .disabled(credits.isEmpty)
@@ -132,12 +137,14 @@ struct MapAttributionStrip: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        // Only where there is something besides the line itself: on its own it
+        // is already a 44-point target with its text centred in it.
+        .padding(.vertical, isExpanded || (groundFailing && baseMap.isAtlas) ? 6 : 0)
         .frame(maxWidth: 320, alignment: .leading)
         // The strip carries required attribution over a moving map, so it is
         // the last surface that should be legible on one generation of the OS
         // and not the other.
-        .mapChromeSurface(cornerRadius: 8, shadow: nil)
+        .mapChromeSurface(cornerRadius: 12)
         .sheet(item: $bundledLicence) { licence in
             BundledLicenceReaderView(title: licence.title, fileURL: licence.url)
         }

@@ -1,106 +1,93 @@
 import SwiftUI
+import UIKit
 
-/// The material a card floating over the map is drawn on.
+/// The colours of everything drawn over the map: one solid pane, one ink and
+/// one blue, in a light and a dark set.
 ///
-/// Every panel, callout and readout the app draws over MapKit shares one
-/// surface treatment: a material, a rounded corner and a shadow. On iOS 26 the
-/// system's own answer for exactly this — chrome layered over content it has to
-/// stay legible against — is Liquid Glass, which refracts and reacts to what
-/// is under it rather than blurring it flat. Naming the treatment once is what
-/// lets the app take the system's answer where it exists and keep its own
-/// where it does not, without eighteen `#available` checks in eighteen views.
+/// Solid, where this used to be Liquid Glass and before that a material. The
+/// ground here is not a photograph to let through. It is an 1880s geology
+/// sheet in orange and olive, aerial imagery, or a pale atlas, and a pane that
+/// takes its colour from what is under it disappears into exactly the maps
+/// this app exists to show, in bright sun first.
 ///
-/// What does NOT change with the surface: the type on it. The evidence caveats
-/// were raised out of the smallest tier in the same pass this landed, and they
-/// carry the label colour on both surfaces — glass is more transparent than a
-/// material, not less, so a sentence that has to survive a moving map behind
-/// it needed that raise more on iOS 26, not less.
-struct MapChromeSurface: ViewModifier {
-    /// What the surface is cut to. The app's cards are rounded rectangles and
-    /// its rail buttons are circles, and the glass takes the same shape so the
-    /// two generations of the app look like the same app.
-    enum Shape {
-        case roundedRectangle(cornerRadius: CGFloat)
-        case circle
-    }
+/// Every colour is fixed for both appearances rather than borrowed from the
+/// system, because the pane no longer adapts to the map: text on it must be
+/// readable against the pane alone.
+///
+/// Off the main actor, and it has to be: SwiftUI resolves a dynamic colour on
+/// its own render thread while it animates, and a provider isolated to the
+/// main actor traps there. That took the app down on the first panel opened.
+nonisolated enum MapChrome {
+    /// The pane.
+    static let paper = dynamic(light: 0xFFFFFF, dark: 0x10263A)
+    /// Text on the pane. At least 12:1 on it in both appearances.
+    static let ink = dynamic(light: 0x123454, dark: 0xEAF2F9)
+    /// Placeholder and second-line text. Still above 7:1: grey that could not
+    /// be read outdoors is what this replaced.
+    static let quietInk = dynamic(light: 0x344B62, dark: 0xC2D3E2)
+    /// Control glyphs on the pane.
+    static let glyph = dynamic(light: 0x0A55AE, dark: 0x8CC4FF)
+    /// A filled control: Current Location always, any other while it is on.
+    /// White on it is above 4.5:1 in both appearances.
+    static let accent = dynamic(light: 0x005ECA, dark: 0x1B6FDB)
+    /// Recording.
+    static let record = dynamic(light: 0xCF1830, dark: 0xFF7A86)
+    /// Historical tax-sale records, which are not current offerings.
+    static let historical = dynamic(light: 0x8A35B5, dark: 0xD9A6F5)
+    /// Between two controls in one group.
+    static let divider = dynamic(light: 0xCCD7DF, dark: 0x35506A)
+    /// The pane's own edge, which is what separates white from a pale atlas
+    /// and navy from a dark one.
+    static let edge = dynamic(light: 0xA9B8C4, dark: 0x5B7690)
 
-    var shape: Shape = .roundedRectangle(cornerRadius: 16)
-
-    /// Whether this surface is one the reader acts on rather than reads.
-    /// Interactive glass reacts to touch; a caption chip should not pretend to.
-    var interactive = false
-
-    /// The shadow the material surface carries. Glass draws its own edge and
-    /// its own separation, so passing a shadow through it doubles the
-    /// treatment and reads as a sticker rather than a pane.
-    var shadow: (opacity: Double, radius: CGFloat, y: CGFloat)? = (0.15, 6, 3)
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            let glass: Glass = interactive ? .regular.interactive() : .regular
-            switch shape {
-            case .roundedRectangle(let cornerRadius):
-                content.glassEffect(glass, in: .rect(cornerRadius: cornerRadius))
-            case .circle:
-                content.glassEffect(glass, in: .circle)
-            }
-        } else {
-            switch shape {
-            case .roundedRectangle(let cornerRadius):
-                content
-                    .background(.regularMaterial)
-                    .clipShape(.rect(cornerRadius: cornerRadius))
-                    .modifier(MapChromeShadow(shadow: shadow))
-            case .circle:
-                content
-                    .background(.regularMaterial)
-                    .clipShape(.circle)
-                    .modifier(MapChromeShadow(shadow: shadow))
-            }
-        }
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { @Sendable traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
     }
 }
 
-/// The pre-26 shadow, optional so a card that never had one does not gain one.
-private struct MapChromeShadow: ViewModifier {
-    var shadow: (opacity: Double, radius: CGFloat, y: CGFloat)?
+/// The pane a control or a card floating over the map is drawn on.
+///
+/// Every panel, callout and readout the app draws over MapKit shares this one
+/// treatment, named once so that the buttons, the readouts and the cards that
+/// open beside them cannot drift into two different apps.
+private struct MapChromeSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var fill: Color
 
     func body(content: Content) -> some View {
-        if let shadow {
-            content.shadow(
-                color: .black.opacity(shadow.opacity),
-                radius: shadow.radius,
-                x: 0,
-                y: shadow.y
+        content
+            .clipShape(shape)
+            .background(
+                // The shadow belongs to the pane rather than to the view, so
+                // the text and glyphs on it do not cast one of their own.
+                fill.shadow(.drop(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)),
+                in: shape
             )
-        } else {
-            content
-        }
+            .overlay {
+                shape
+                    .strokeBorder(MapChrome.edge, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 extension View {
-    /// Draws this view as a card over the map. See `MapChromeSurface`.
-    func mapChromeSurface(
-        cornerRadius: CGFloat = 16,
-        interactive: Bool = false,
-        shadow: (opacity: Double, radius: CGFloat, y: CGFloat)? = (0.15, 6, 3)
-    ) -> some View {
-        mapChromeSurface(
-            shape: .roundedRectangle(cornerRadius: cornerRadius),
-            interactive: interactive,
-            shadow: shadow
-        )
+    /// Draws this view as a solid card over the map. See `MapChrome`.
+    func mapChromeSurface(cornerRadius: CGFloat = 16) -> some View {
+        mapChromeSurface(in: .rect(cornerRadius: cornerRadius))
     }
 
     func mapChromeSurface(
-        shape: MapChromeSurface.Shape,
-        interactive: Bool = false,
-        shadow: (opacity: Double, radius: CGFloat, y: CGFloat)? = (0.15, 6, 3)
+        in shape: some InsettableShape, fill: Color = MapChrome.paper
     ) -> some View {
-        modifier(
-            MapChromeSurface(shape: shape, interactive: interactive, shadow: shadow)
-        )
+        modifier(MapChromeSurface(shape: shape, fill: fill))
     }
 }

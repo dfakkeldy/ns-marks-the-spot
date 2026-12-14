@@ -97,7 +97,7 @@ struct TrackRecordingHUD: View {
                 // stays hidden from VoiceOver so it is heard once, here.
                 Label(quality.summary, systemImage: Self.qualitySymbol(quality))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MapChrome.quietInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -123,7 +123,7 @@ struct TrackRecordingHUD: View {
             if recorder.status == .recording {
                 Text("Recording continues when this app is off screen or the phone is locked.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MapChrome.quietInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -150,10 +150,10 @@ struct TrackRecordingHUD: View {
 
             Text("Location stays on this device.")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MapChrome.quietInk)
         }
         .padding(12)
-        .mapChromeSurface(interactive: true, shadow: nil)
+        .mapChromeSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Track recording")
     }
@@ -210,7 +210,7 @@ struct TrackRecordingHUD: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MapChrome.quietInk)
             Text(value)
                 .font(.subheadline.monospacedDigit())
         }
