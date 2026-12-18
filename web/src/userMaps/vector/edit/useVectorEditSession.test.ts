@@ -1,8 +1,16 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeatureCollection } from "geojson";
 import { UserMapImportError } from "../../errors";
+import { DB_NAME } from "../../store/database";
+import {
+  UserPhotoStore,
+  resetPhotoReservationsForTests,
+} from "../photos/photoStore";
+import { PHOTOS_PROPERTY, readPhotoDescriptors } from "../photos/types";
+import { UserVectorStore } from "../store/userVectorStore";
 import type { UserVectorLayerRecord } from "../types";
+import { useUserVectorLayers } from "../useUserVectorLayers";
 import { PERSIST_DELAY_MS, useVectorEditSession } from "./useVectorEditSession";
 
 function record(id = "layer-1"): UserVectorLayerRecord {
@@ -423,6 +431,51 @@ describe("points-to-path conversion", () => {
     });
     expect(createdId).toBeNull();
     expect(onLayerChanged).not.toHaveBeenCalled();
+  });
+
+  it("clears the undo and flushes pending edits when switching directly to another layer", async () => {
+    const layerBCollection: FeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "b1",
+          geometry: { type: "Point", coordinates: [-62.0, 44.6] },
+          properties: { name: "Beta Original" },
+        },
+      ],
+    };
+    const { options, putVectorLayer } = harness({
+      records: [record("layer-a"), record("layer-b")],
+      geometries: { "layer-a": threePoints(), "layer-b": layerBCollection },
+    });
+    const { result } = renderHook(() => useVectorEditSession(options));
+
+    act(() => result.current.beginEdit("layer-a"));
+    act(() => {
+      result.current.convertPoints({ shape: "line", keepSourcePoints: false });
+    });
+    expect(result.current.lastConversion).not.toBeNull();
+
+    // Switch directly to layer B without calling endEdit first.
+    await act(async () => {
+      result.current.beginEdit("layer-b");
+    });
+
+    // Layer A's pending conversion was flushed, and Undo is no longer offered
+    // in Layer B's session.
+    expect(putVectorLayer).toHaveBeenCalledTimes(1);
+    expect((putVectorLayer.mock.calls[0] as unknown as [UserVectorLayerRecord])[0].id).toBe(
+      "layer-a",
+    );
+    expect(result.current.editingId).toBe("layer-b");
+    expect(result.current.lastConversion).toBeNull();
+
+    // Even if undoConversion is invoked programmatically, Layer B stays intact.
+    act(() => result.current.undoConversion());
+    expect(result.current.editingLayer?.data.features.map(({ id }) => id)).toEqual([
+      "b1",
+    ]);
   });
 
   it("persists the conversion through the normal debounced write", async () => {
@@ -1045,5 +1098,189 @@ describe("the corner mover's writes", () => {
     });
     expect(outcome).toEqual({ status: "unavailable" });
     expect(result.current.editingLayer?.record.revision).toBe(0);
+  });
+});
+
+async function clearUserContentDb() {
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(DB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve();
+  });
+}
+
+describe("conversion undo photo preservation (IndexedDB)", () => {
+  beforeEach(async () => {
+    resetPhotoReservationsForTests();
+    await clearUserContentDb();
+  });
+
+  afterEach(async () => {
+    resetPhotoReservationsForTests();
+    await clearUserContentDb();
+  });
+
+  async function seedTwoPointsWithPhoto(layerId: string, photoId: string) {
+    const now = "2026-12-16T01:00:00.000Z";
+    const layerRecord: UserVectorLayerRecord = {
+      id: layerId,
+      name: "Trail points",
+      source: "drawn",
+      origin: { kind: "drawn", createdAt: now },
+      createdAt: now,
+      revision: 0,
+      style: { color: "#d55e00" },
+      featureCount: 2,
+      bbox: [-61.5, 45.7, -61.49, 45.71],
+    };
+    const initialCollection: FeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "pt-1",
+          geometry: { type: "Point", coordinates: [-61.5, 45.7] },
+          properties: {
+            name: "Start",
+            [PHOTOS_PROPERTY]: [
+              { id: photoId, width: 640, height: 480, sourceName: "marker.jpg" },
+            ],
+          },
+        },
+        {
+          type: "Feature",
+          id: "pt-2",
+          geometry: { type: "Point", coordinates: [-61.49, 45.71] },
+          properties: { name: "End" },
+        },
+      ],
+    };
+
+    const vectorStore = await UserVectorStore.open();
+    await vectorStore.saveVectorLayer(layerRecord, initialCollection);
+    vectorStore.close();
+
+    const photoStore = await UserPhotoStore.open();
+    await photoStore.savePhoto(
+      {
+        id: photoId,
+        layerId,
+        addedAt: now,
+        width: 640,
+        height: 480,
+        fullBytes: 12,
+        thumbBytes: 6,
+      },
+      new Blob(["full-jpeg-12"], { type: "image/jpeg" }),
+      new Blob(["thumb6"], { type: "image/jpeg" }),
+    );
+    photoStore.close();
+  }
+
+  it("keeps photo bytes intact across debounced saves until conversion Undo is gone", async () => {
+    const layerId = "layer-undo-photo-keep";
+    const photoId = "photo-undo-keep";
+    await seedTwoPointsWithPhoto(layerId, photoId);
+
+    const { result } = renderHook(() => {
+      const layers = useUserVectorLayers();
+      const edit = useVectorEditSession({
+        records: layers.records,
+        geometries: layers.geometries,
+        putVectorLayer: layers.putVectorLayer,
+        sweepLayerPhotos: layers.sweepLayerPhotos,
+        onLayerChanged: layers.applyLayerEdit,
+        persistDelay: 50,
+      });
+      return { layers, edit };
+    });
+
+    await waitFor(() => {
+      expect(result.current.layers.records.some((r) => r.id === layerId)).toBe(true);
+    });
+
+    act(() => result.current.edit.beginEdit(layerId));
+    await waitFor(() => {
+      expect(result.current.edit.editingLayer?.record.id).toBe(layerId);
+    });
+
+    // Convert with Keep source points off and wait for the debounced save + sweep.
+    act(() => {
+      result.current.edit.convertPoints({ shape: "line", keepSourcePoints: false });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    // Press Undo: both points AND their photo record + blobs must survive.
+    act(() => result.current.edit.undoConversion());
+    act(() => result.current.edit.endEdit());
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const vectorStore = await UserVectorStore.open();
+    const saved = await vectorStore.getGeometry(layerId);
+    vectorStore.close();
+    expect(saved?.features.map((f) => f.id)).toEqual(["pt-1", "pt-2"]);
+    expect(readPhotoDescriptors(saved?.features[0].properties).map((d) => d.id)).toEqual([
+      photoId,
+    ]);
+
+    const photoStore = await UserPhotoStore.open();
+    const remaining = await photoStore.listLayerPhotos(layerId);
+    const full = await photoStore.getFullBlob(photoId);
+    const thumb = await photoStore.getThumbBlob(photoId);
+    photoStore.close();
+    expect(remaining.map((p) => p.id)).toEqual([photoId]);
+    expect(full).not.toBeNull();
+    expect(thumb).not.toBeNull();
+  });
+
+  it("sweeps spared conversion photos once the session closes without Undo", async () => {
+    const layerId = "layer-undo-photo-sweep";
+    const photoId = "photo-undo-sweep";
+    await seedTwoPointsWithPhoto(layerId, photoId);
+
+    const { result } = renderHook(() => {
+      const layers = useUserVectorLayers();
+      const edit = useVectorEditSession({
+        records: layers.records,
+        geometries: layers.geometries,
+        putVectorLayer: layers.putVectorLayer,
+        sweepLayerPhotos: layers.sweepLayerPhotos,
+        onLayerChanged: layers.applyLayerEdit,
+        persistDelay: 50,
+      });
+      return { layers, edit };
+    });
+
+    await waitFor(() => {
+      expect(result.current.layers.records.some((r) => r.id === layerId)).toBe(true);
+    });
+
+    act(() => result.current.edit.beginEdit(layerId));
+    await waitFor(() => {
+      expect(result.current.edit.editingLayer?.record.id).toBe(layerId);
+    });
+
+    act(() => {
+      result.current.edit.convertPoints({ shape: "line", keepSourcePoints: false });
+    });
+    // Debounced write runs while Undo is still armed — photo must still be there.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    {
+      const photoStore = await UserPhotoStore.open();
+      expect((await photoStore.listLayerPhotos(layerId)).map((p) => p.id)).toEqual([
+        photoId,
+      ]);
+      photoStore.close();
+    }
+
+    // Pressing Done closes the Undo window, so the orphaned photo is now swept.
+    act(() => result.current.edit.endEdit());
+    await waitFor(async () => {
+      const photoStore = await UserPhotoStore.open();
+      const remaining = await photoStore.listLayerPhotos(layerId);
+      photoStore.close();
+      expect(remaining).toEqual([]);
+    });
   });
 });

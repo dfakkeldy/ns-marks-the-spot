@@ -159,13 +159,28 @@ type Options = {
   putVectorLayer: (
     record: UserVectorLayerRecord,
     collection: FeatureCollection,
+    options?: { keepPhotoIds?: ReadonlySet<string> },
   ) => Promise<boolean | void>;
+  sweepLayerPhotos?: (
+    layerId: string,
+    collection: FeatureCollection,
+  ) => Promise<void>;
   onLayerChanged: (
     record: UserVectorLayerRecord,
     collection: FeatureCollection,
   ) => void;
   persistDelay?: number;
 };
+
+function photoIdsIn(collection: FeatureCollection): Set<string> {
+  const ids = new Set<string>();
+  for (const feature of collection.features) {
+    for (const descriptor of readPhotoDescriptors(feature.properties)) {
+      ids.add(descriptor.id);
+    }
+  }
+  return ids;
+}
 
 /**
  * Owns one open editing session, kept separate from `useUserVectorLayers` so
@@ -182,6 +197,7 @@ export function useVectorEditSession({
   records,
   geometries,
   putVectorLayer,
+  sweepLayerPhotos,
   onLayerChanged,
   persistDelay = PERSIST_DELAY_MS,
 }: Options): VectorEditSession {
@@ -326,11 +342,29 @@ export function useVectorEditSession({
    */
   const removedHereRef = useRef(new Set<string>());
   const putRef = useRef(putVectorLayer);
+  const sweepRef = useRef(sweepLayerPhotos);
   const changedRef = useRef(onLayerChanged);
   useEffect(() => {
     putRef.current = putVectorLayer;
+    sweepRef.current = sweepLayerPhotos;
     changedRef.current = onLayerChanged;
-  }, [onLayerChanged, putVectorLayer]);
+  }, [onLayerChanged, putVectorLayer, sweepLayerPhotos]);
+
+  /**
+   * The pre-conversion collection, kept for exactly one undo, tagged with the
+   * layer it belongs to so switching layers can never recommit one layer's
+   * features onto another. Held in a ref with a mirroring state: the ref is
+   * what undo recommits, the state is what renders the affordance. The single
+   * write path clears both, which is what makes the undo one-shot — any later
+   * commit is a newer truth.
+   */
+  const undoConversionRef = useRef<{
+    layerId: string;
+    collection: FeatureCollection;
+  } | null>(null);
+  const [lastConversion, setLastConversion] = useState<{ label: string } | null>(
+    null,
+  );
 
   const writeDirty = useCallback(async () => {
     const pending = dirtyRef.current;
@@ -339,6 +373,20 @@ export function useVectorEditSession({
     }
     dirtyRef.current = null;
     const { id, name } = pending.record;
+    // Photos reachable via Undo — or already restored in the current working
+    // copy if Undo ran before this write started — must survive this write's
+    // orphan sweep.
+    const keepPhotoIds = new Set<string>();
+    if (undoConversionRef.current?.layerId === id) {
+      for (const photoId of photoIdsIn(undoConversionRef.current.collection)) {
+        keepPhotoIds.add(photoId);
+      }
+    }
+    if (draftRef.current?.record.id === id) {
+      for (const photoId of photoIdsIn(draftRef.current.collection)) {
+        keepPhotoIds.add(photoId);
+      }
+    }
     /**
      * Where a failure can be read, decided when the write ANSWERS rather than
      * when it was scheduled. A debounced write outlives the session that made
@@ -355,7 +403,12 @@ export function useVectorEditSession({
       setClosedSessionErrors((prev) => ({ ...prev, [id]: mapMessage }));
     };
     try {
-      const wrote = await putRef.current(pending.record, pending.collection);
+      const wrote =
+        keepPhotoIds.size > 0
+          ? await putRef.current(pending.record, pending.collection, {
+              keepPhotoIds,
+            })
+          : await putRef.current(pending.record, pending.collection);
       if (wrote === false) {
         // Except when this tab is the one that removed it: a write already on
         // its way when Remove was pressed gets the same answer, and naming
@@ -434,18 +487,51 @@ export function useVectorEditSession({
 
   // Losing the tail of a session — closing the panel, or unmounting — is the
   // one moment the debounce would read as data loss.
-  useEffect(() => flush, [flush]);
+  useEffect(
+    () => () => {
+      undoConversionRef.current = null;
+      flush();
+    },
+    [flush],
+  );
 
   /**
-   * The pre-conversion collection, kept for exactly one undo. Held in a ref
-   * with a mirroring state: the ref is what undo recommits, the state is
-   * what renders the affordance. The single write path clears both, which
-   * is what makes the undo one-shot — any later commit is a newer truth.
+   * Ends the outgoing session's undo window and flushes any pending write.
+   * When the debounced write already ran while Undo was armed (sparing the
+   * pre-conversion photos), triggers a final sweep now that Undo is gone so
+   * those photos do not leak in IndexedDB.
    */
-  const undoConversionRef = useRef<FeatureCollection | null>(null);
-  const [lastConversion, setLastConversion] = useState<{ label: string } | null>(
-    null,
-  );
+  const closeOutgoingSession = useCallback(() => {
+    const outgoingUndo = undoConversionRef.current;
+    const outgoingDraft = draftRef.current;
+    const hadPendingWriteForOutgoing =
+      outgoingDraft !== null &&
+      dirtyRef.current?.record.id === outgoingDraft.record.id;
+    undoConversionRef.current = null;
+    setLastConversion(null);
+    flush();
+    if (
+      !hadPendingWriteForOutgoing &&
+      outgoingUndo &&
+      outgoingDraft &&
+      outgoingUndo.layerId === outgoingDraft.record.id
+    ) {
+      const currentPhotoIds = photoIdsIn(outgoingDraft.collection);
+      let hadDeferredOrphan = false;
+      for (const photoId of photoIdsIn(outgoingUndo.collection)) {
+        if (!currentPhotoIds.has(photoId)) {
+          hadDeferredOrphan = true;
+          break;
+        }
+      }
+      if (hadDeferredOrphan) {
+        void sweepRef.current?.(
+          outgoingDraft.record.id,
+          outgoingDraft.collection,
+        );
+      }
+    }
+  }, [flush]);
 
   /** The single write path: advance the record, mirror it out, schedule. */
   const commit = useCallback(
@@ -475,18 +561,26 @@ export function useVectorEditSession({
     [draftData, schedulePersist],
   );
 
-  const beginEdit = useCallback((id: string) => {
-    setStorageError(null);
-    draftRef.current = null;
-    setDraftRecord(null);
-    setDraftData(null);
-    // A new session, even for the same layer: work started before this one
-    // began belongs to the session it was started in, and a layer id alone
-    // cannot tell a reopened layer from the session that closed.
-    generationRef.current += 1;
-    setEditGeneration(generationRef.current);
-    setEditingId(id);
-  }, []);
+  const beginEdit = useCallback(
+    (id: string) => {
+      // Switching directly from layer A to layer B without pressing Done must
+      // close A's undo window and flush A's pending edits first — otherwise A's
+      // Undo button stays visible in B's panel and overwrites B with A's
+      // features.
+      closeOutgoingSession();
+      setStorageError(null);
+      draftRef.current = null;
+      setDraftRecord(null);
+      setDraftData(null);
+      // A new session, even for the same layer: work started before this one
+      // began belongs to the session it was started in, and a layer id alone
+      // cannot tell a reopened layer from the session that closed.
+      generationRef.current += 1;
+      setEditGeneration(generationRef.current);
+      setEditingId(id);
+    },
+    [closeOutgoingSession],
+  );
 
   /**
    * Seeds the working copy when the named layer is available, which is not
@@ -513,9 +607,7 @@ export function useVectorEditSession({
   }, [draftRecord, editingId, geometries, records]);
 
   const endEdit = useCallback(() => {
-    flush();
-    undoConversionRef.current = null;
-    setLastConversion(null);
+    closeOutgoingSession();
     // Advanced here, synchronously, even though `flush()` above has already
     // started the write: `writeDirty` reads this only after awaiting the
     // store, so the write Done itself starts sees the session it left.
@@ -525,7 +617,7 @@ export function useVectorEditSession({
     setEditingId(null);
     setDraftRecord(null);
     setDraftData(null);
-  }, [flush]);
+  }, [closeOutgoingSession]);
 
   const abandonLayer = useCallback(
     (layerId: string) => {
@@ -829,7 +921,10 @@ export function useVectorEditSession({
       commit(draftRecord, result.collection);
       // AFTER commit on purpose: commit clears the undo slot, and this
       // conversion is the one commit allowed to refill it.
-      undoConversionRef.current = before;
+      undoConversionRef.current = {
+        layerId: draftRecord.id,
+        collection: before,
+      };
       setLastConversion({
         label: `Converted ${(result.feature.properties as Record<string, unknown>)[
           "nsmts:convertedFromPoints"
@@ -841,14 +936,14 @@ export function useVectorEditSession({
   );
 
   const undoConversion = useCallback(() => {
-    const before = undoConversionRef.current;
-    if (!before || !draftRecord) {
+    const undo = undoConversionRef.current;
+    if (!undo || !draftRecord || undo.layerId !== draftRecord.id) {
       return;
     }
     // Through the normal write path: the restore is a commit like any other
     // (revision bump, summary, debounced persist), and commit clearing the
     // slot is what makes this one-shot.
-    commit(draftRecord, before);
+    commit(draftRecord, undo.collection);
   }, [commit, draftRecord]);
 
   const editingLayer = useMemo<VisibleUserVectorLayer | null>(

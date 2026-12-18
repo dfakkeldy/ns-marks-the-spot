@@ -551,6 +551,18 @@ final class UserVectorsViewModel {
         await store.deletePhoto(layerID: layerID, photoID: photoID)
     }
 
+    func sweepOrphanedPhotos(
+        layerID: String,
+        keeping parsed: ParsedVector,
+        keepingPhotoIDs: Set<String> = []
+    ) async {
+        await store.sweepOrphanedPhotos(
+            layerID: layerID,
+            keeping: parsed,
+            keepingPhotoIDs: keepingPhotoIDs
+        )
+    }
+
     func photoCount(layerID: String) async -> Int {
         await store.photoCount(layerID: layerID)
     }
@@ -928,12 +940,20 @@ final class UserVectorsViewModel {
     /// takes.
     @discardableResult
     func replaceGeometry(
-        id: String, with parsed: ParsedVector, now: Date = Date()
+        id: String,
+        with parsed: ParsedVector,
+        keepingPhotoIDs: Set<String> = [],
+        now: Date = Date()
     ) async -> Bool {
         let library: UserVectorLibrary
         do {
             writeGeneration += 1
-            library = try await store.replaceGeometry(id: id, with: parsed, now: now)
+            library = try await store.replaceGeometry(
+                id: id,
+                with: parsed,
+                keepingPhotoIDs: keepingPhotoIDs,
+                now: now
+            )
         } catch {
             refuse(
                 "This edit could not be saved to your device. Free some space and try again.",

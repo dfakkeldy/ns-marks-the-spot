@@ -204,7 +204,11 @@ actor UserVectorStore {
         try? fileManager.removeItem(at: photosDirectory(for: id))
     }
 
-    private func sweepOrphanedPhotos(layerID: String, keeping parsed: ParsedVector) {
+    func sweepOrphanedPhotos(
+        layerID: String,
+        keeping parsed: ParsedVector,
+        keepingPhotoIDs: Set<String> = []
+    ) {
         guard let files = try? fileManager.contentsOfDirectory(
             at: photosDirectory(for: layerID), includingPropertiesForKeys: nil
         ) else { return }
@@ -221,7 +225,9 @@ actor UserVectorStore {
             if name.hasSuffix(".thumb") {
                 name = String(name.dropLast(".thumb".count))
             }
-            if !referenced.contains(name), !reservedPhotoIDs.contains(name) {
+            if !referenced.contains(name),
+               !reservedPhotoIDs.contains(name),
+               !keepingPhotoIDs.contains(name) {
                 try? fileManager.removeItem(at: file)
             }
         }
@@ -377,7 +383,10 @@ actor UserVectorStore {
     /// under a record that still describes the old one — a layer whose feature
     /// count, extent and modified date all disagree with what it draws.
     func replaceGeometry(
-        id: String, with parsed: ParsedVector, now: Date
+        id: String,
+        with parsed: ParsedVector,
+        keepingPhotoIDs: Set<String> = [],
+        now: Date
     ) throws -> UserVectorLibrary {
         var library = try read()
         guard let index = library.layers.firstIndex(where: { $0.id == id }) else {
@@ -389,9 +398,14 @@ actor UserVectorStore {
         library.layers[index].featureCount = parsed.featureCount
         library.layers[index].bbox = parsed.bbox
         try write(library)
-        // The features just written are the only authority on attachment;
+        // The features just written are the only authority on attachment,
+        // except photos still reachable via an open edit session's Undo stack;
         // photo files nothing references any more go with the edit.
-        sweepOrphanedPhotos(layerID: id, keeping: parsed)
+        sweepOrphanedPhotos(
+            layerID: id,
+            keeping: parsed,
+            keepingPhotoIDs: keepingPhotoIDs
+        )
         return library
     }
 

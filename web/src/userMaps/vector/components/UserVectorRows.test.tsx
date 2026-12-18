@@ -50,6 +50,7 @@ function api(overrides: Partial<UserVectorLayersApi> = {}): UserVectorLayersApi 
     applyLayerEdit: vi.fn(),
     geometries: {},
     putVectorLayer: vi.fn(async () => true),
+    sweepLayerPhotos: vi.fn(async () => {}),
     ...overrides,
   };
 }

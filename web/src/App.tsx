@@ -1631,6 +1631,29 @@ export function App({ focus, onRestart, licencesPresented = false }: {
   ]);
   const [parcels, setParcels] = useState<NsprdFeatureCollection>(EMPTY_FEATURES);
   const parcelsRef = useRef(parcels);
+  /**
+   * PIDs whose full feature set has been fetched by PID (`PID IN (...)`).
+   * Point taps only return polygons touching the tapped coordinate, so a PID
+   * loaded only from a point tap stays absent here until its full PID lookup
+   * succeeds — ensuring a later PID search fetches all pieces of a split parcel
+   * and the inspector notes when only the tapped piece could be loaded.
+   */
+  const completeParcelPidsRef = useRef(new Set<string>());
+  const [completeParcelPids, setCompleteParcelPids] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const markCompleteParcelPids = useCallback((pids: Iterable<string>) => {
+    let added = false;
+    for (const pid of pids) {
+      if (!completeParcelPidsRef.current.has(pid)) {
+        completeParcelPidsRef.current.add(pid);
+        added = true;
+      }
+    }
+    if (added) {
+      setCompleteParcelPids(new Set(completeParcelPidsRef.current));
+    }
+  }, []);
   const [parcelMessage, setParcelMessage] = useState<string | null>(null);
   const [query, setQuery] = useState(initialShareState.pid ?? "");
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -2021,6 +2044,7 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     records: userVectorApi.records,
     geometries: userVectorApi.geometries,
     putVectorLayer: userVectorApi.putVectorLayer,
+    sweepLayerPhotos: userVectorApi.sweepLayerPhotos,
     onLayerChanged: userVectorApi.applyLayerEdit,
   });
   // The session as it is now, for handlers that resume after an await.
@@ -2560,6 +2584,9 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     const controller = new AbortController();
     fetchParcels(upcomingTaxSalePids, controller.signal)
       .then((collection) => {
+        markCompleteParcelPids(
+          collection.features.map(({ properties }) => properties.PID),
+        );
         setParcels((current) => mergeFeatureCollections(current, collection));
         setParcelMessage(
           // "PIDs", explicitly related to listings: a listing can carry
@@ -2579,7 +2606,7 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       });
 
     return () => controller.abort();
-  }, [licenceAccepted, taxSaleEnabled]);
+  }, [licenceAccepted, markCompleteParcelPids, taxSaleEnabled]);
 
   /**
    * Move every geometry-dependent evidence state to a TERMINAL status once
@@ -2695,6 +2722,9 @@ export function App({ focus, onRestart, licencesPresented = false }: {
           }
           return;
         }
+        markCompleteParcelPids(
+          collection.features.map(({ properties }) => properties.PID),
+        );
         setParcels((current) => mergeFeatureCollections(current, collection));
         setParcelLookupMessage(`PID ${selectedPid} selected from shared map state.`);
       })
@@ -2713,6 +2743,7 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     return () => controller.abort();
   }, [
     licenceAccepted,
+    markCompleteParcelPids,
     markGeometryEvidenceTerminal,
     parcels.features,
     selectedEvidenceRequest,
@@ -2733,7 +2764,9 @@ export function App({ focus, onRestart, licencesPresented = false }: {
 
     const existingFeatures = parcelsRef.current.features;
     const matchedPids = new Set(
-      existingFeatures.map(({ properties }) => properties.PID),
+      existingFeatures
+        .map(({ properties }) => properties.PID)
+        .filter((pid) => completeParcelPidsRef.current.has(pid)),
     );
     const missingPids = allHistoricalTaxSalePids.filter(
       (pid) => !matchedPids.has(pid),
@@ -2756,6 +2789,9 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       collection.features.forEach(({ properties }) => {
         matchedPids.add(properties.PID);
       });
+      markCompleteParcelPids(
+        collection.features.map(({ properties }) => properties.PID),
+      );
       const matchedCount = allHistoricalTaxSalePids.filter((pid) =>
         matchedPids.has(pid),
       ).length;
@@ -2792,7 +2828,7 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       });
 
     return () => controller.abort();
-  }, [licenceAccepted, showHistoricalTaxSales, taxSaleEnabled]);
+  }, [licenceAccepted, markCompleteParcelPids, showHistoricalTaxSales, taxSaleEnabled]);
 
   /**
    * The selected parcel's own features, IDENTITY-STABLE across unrelated
@@ -3728,7 +3764,40 @@ export function App({ focus, onRestart, licencesPresented = false }: {
         return;
       }
 
-      setParcels((current) => mergeFeatureCollections(current, identified));
+      // A point query returns only polygons touching the tapped coordinate.
+      // Ask NSPRD by PID when the full parcel is not already cached so every
+      // piece of a split parcel is drawn, measured, and checked together.
+      let mergedCollection = identified;
+      if (!completeParcelPidsRef.current.has(pid)) {
+        try {
+          const fullCollection = await fetchParcels([pid], controller.signal);
+          if (controller.signal.aborted) {
+            return;
+          }
+          const matchingFull = fullCollection.features.filter(
+            ({ properties }) => properties.PID === pid,
+          );
+          if (matchingFull.length > 0) {
+            mergedCollection = mergeFeatureCollections(identified, {
+              type: "FeatureCollection",
+              features: matchingFull,
+            });
+            markCompleteParcelPids([pid]);
+          }
+        } catch (error: unknown) {
+          if (
+            controller.signal.aborted ||
+            (error instanceof DOMException && error.name === "AbortError")
+          ) {
+            return;
+          }
+          // Fall back to the tapped piece without marking the PID complete:
+          // the inspector notes that other pieces could not be checked, and a
+          // later PID search will retry the full lookup.
+        }
+      }
+
+      setParcels((current) => mergeFeatureCollections(current, mergedCollection));
       if (!addressLabel) {
         setQuery(pid);
       }
@@ -3847,7 +3916,10 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     const request = selectParcel(pid);
     requestParcelFocus(pid);
 
-    if (parcels.features.some(({ properties }) => properties.PID === pid)) {
+    if (
+      completeParcelPidsRef.current.has(pid) &&
+      parcels.features.some(({ properties }) => properties.PID === pid)
+    ) {
       return;
     }
 
@@ -3856,17 +3928,24 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       const collection = await fetchParcels([pid]);
       if (request.generation !== selectionGeneration.current) return;
       if (collection.features.length === 0) {
-        setSearchError("No NSPRD parcel was found for that PID.");
-        setGeometryOutcome("returned-empty");
-        markGeometryEvidenceTerminal(request, "geometry-unavailable");
+        if (!parcelsRef.current.features.some(({ properties }) => properties.PID === pid)) {
+          setSearchError("No NSPRD parcel was found for that PID.");
+          setGeometryOutcome("returned-empty");
+          markGeometryEvidenceTerminal(request, "geometry-unavailable");
+        }
         return;
       }
+      markCompleteParcelPids(
+        collection.features.map(({ properties }) => properties.PID),
+      );
       setParcels((current) => mergeFeatureCollections(current, collection));
     } catch {
       if (request.generation !== selectionGeneration.current) return;
       setSearchError("The Province parcel search is unavailable right now.");
-      setGeometryOutcome("source-error");
-      markGeometryEvidenceTerminal(request, "geometry-unavailable");
+      if (!parcelsRef.current.features.some(({ properties }) => properties.PID === pid)) {
+        setGeometryOutcome("source-error");
+        markGeometryEvidenceTerminal(request, "geometry-unavailable");
+      }
     } finally {
       if (pendingGeometryFetchRef.current === request) {
         pendingGeometryFetchRef.current = null;
@@ -3926,7 +4005,10 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     const request = selectParcel(pid);
     requestParcelFocus(pid);
 
-    if (parcels.features.some(({ properties }) => properties.PID === pid)) {
+    if (
+      completeParcelPidsRef.current.has(pid) &&
+      parcels.features.some(({ properties }) => properties.PID === pid)
+    ) {
       setParcelLookupMessage(`PID ${pid} selected.`);
       return;
     }
@@ -3937,13 +4019,18 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       const collection = await fetchParcels([pid]);
       if (request.generation !== selectionGeneration.current) return;
       if (collection.features.length === 0) {
-        setParcelLookupMessage(
-          `PID ${pid} details opened, but its map geometry is unavailable.`,
-        );
-        setGeometryOutcome("returned-empty");
-        markGeometryEvidenceTerminal(request, "geometry-unavailable");
+        if (!parcelsRef.current.features.some(({ properties }) => properties.PID === pid)) {
+          setParcelLookupMessage(
+            `PID ${pid} details opened, but its map geometry is unavailable.`,
+          );
+          setGeometryOutcome("returned-empty");
+          markGeometryEvidenceTerminal(request, "geometry-unavailable");
+        }
         return;
       }
+      markCompleteParcelPids(
+        collection.features.map(({ properties }) => properties.PID),
+      );
       setParcels((current) => mergeFeatureCollections(current, collection));
       setParcelLookupMessage(`PID ${pid} selected.`);
     } catch {
@@ -3951,8 +4038,10 @@ export function App({ focus, onRestart, licencesPresented = false }: {
       setParcelLookupMessage(
         `PID ${pid} details opened, but the Province parcel service is unavailable.`,
       );
-      setGeometryOutcome("source-error");
-      markGeometryEvidenceTerminal(request, "geometry-unavailable");
+      if (!parcelsRef.current.features.some(({ properties }) => properties.PID === pid)) {
+        setGeometryOutcome("source-error");
+        markGeometryEvidenceTerminal(request, "geometry-unavailable");
+      }
     } finally {
       if (pendingGeometryFetchRef.current === request) {
         pendingGeometryFetchRef.current = null;
@@ -3992,6 +4081,12 @@ export function App({ focus, onRestart, licencesPresented = false }: {
     () => selectedPid ? mappedAreaForPid(parcels, selectedPid) : null,
     [parcels, selectedPid],
   );
+  const selectedPartialParcelNotice =
+    selectedPid &&
+    selectedParcelFeatures.length > 0 &&
+    !completeParcelPids.has(selectedPid)
+      ? `Only the boundary at the tapped point was loaded for PID ${selectedPid}; any other pieces of a split parcel could not be checked right now.`
+      : null;
   const selectedParcelGeometry = useMemo<NsprdFeatureCollection>(() => ({
     type: "FeatureCollection",
     features: selectedParcelFeatures,
@@ -6544,6 +6639,7 @@ export function App({ focus, onRestart, licencesPresented = false }: {
               historicalContexts={selectedHistoricalContexts}
               pidInAnyIncludedNotice={selectedPidInAnyIncludedNotice}
               mappedArea={selectedMappedArea}
+              partialParcelNotice={selectedPartialParcelNotice}
               buildingCount={buildingCount}
               assessmentState={assessmentState}
               dwellingState={dwellingState}

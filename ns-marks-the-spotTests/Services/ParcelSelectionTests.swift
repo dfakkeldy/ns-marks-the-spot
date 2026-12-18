@@ -140,4 +140,26 @@ struct ParcelSelectionTests {
 
         #expect(selection.selectedBounds == nil)
     }
+
+    @Test func aPartialPointMergeReportsIncompleteUntilCompletedByPID() {
+        var selection = ParcelSelection()
+        selection.merge(
+            Self.collection(ParcelFeature(pid: "1", boundary: Self.triangle())),
+            completePIDs: []
+        )
+        selection.select("1")
+
+        #expect(selection.holds(pid: "1"))
+        #expect(!selection.holdsComplete(pid: "1"))
+        #expect(selection.boundaryNotice?.contains("Only the boundary at the tapped point") == true)
+
+        selection.merge(Self.collection(
+            ParcelFeature(pid: "1", boundary: Self.triangle()),
+            ParcelFeature(pid: "1", boundary: Self.triangle(offset: 0.5))
+        ))
+
+        #expect(selection.holdsComplete(pid: "1"))
+        #expect(selection.selectedFeatures.count == 2)
+        #expect(selection.boundaryNotice == nil)
+    }
 }

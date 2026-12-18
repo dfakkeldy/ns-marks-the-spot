@@ -118,6 +118,10 @@ final class VectorEditSession {
     /// Photos attached to a feature since the last successful write, by id:
     /// reserved in the store until a write carries their descriptors.
     @ObservationIgnored private var committedPhotoIDs: Set<String> = []
+    /// Set when a debounced write spared photo files for an active Undo stack
+    /// (erase or points-to-path conversion), so closing the session or leaving
+    /// the undo window can sweep files that were never restored.
+    @ObservationIgnored private var hasDeferredPhotoSweep = false
 
     /// A layer name typed but not written yet, and the timer that will write it.
     @ObservationIgnored private var pendingName: String?
@@ -163,6 +167,7 @@ final class VectorEditSession {
         draft = nil
         erased = []
         conversionUndo = nil
+        hasDeferredPhotoSweep = false
         photoMessages = []
         photoLocationOffer = nil
         tool = .selecting
@@ -204,18 +209,6 @@ final class VectorEditSession {
             isEnding = false
             return false
         }
-        // Photos attached this session whose descriptors the final copy no
-        // longer carries — erased, and past any undo now that the session
-        // is closing — give up their reservations here, at the one barrier
-        // no interactive write can race, so the next write's sweep takes
-        // the files rather than holding them for good.
-        if let parsed {
-            let referenced = Set(parsed.features.flatMap { PhotoDescriptor.read(from: $0.properties).map(\.id) })
-            for id in committedPhotoIDs where !referenced.contains(id) {
-                await viewModel.releasePhotoID(id)
-            }
-        }
-        committedPhotoIDs = []
         if editedThisSession, let editingID, layerIsHidden {
             // The layer was switched off when editing began. Its new features
             // must not vanish the moment the panel closes; the panel said this
@@ -236,6 +229,24 @@ final class VectorEditSession {
                 return false
             }
         }
+        // Undo is permanently over now that every flush succeeded and the
+        // session is closing: release reservations for photos attached this
+        // session that the final copy no longer carries, and sweep any photo
+        // files that earlier writes spared while Undo was still available.
+        let hadUndoPhotos = !undoRetainedPhotoIDs.isEmpty
+        var releasedUnreferenced = false
+        if let parsed {
+            let referenced = Self.photoIDs(in: parsed)
+            for id in committedPhotoIDs where !referenced.contains(id) {
+                await viewModel.releasePhotoID(id)
+                releasedUnreferenced = true
+            }
+            if let editingID, hasDeferredPhotoSweep || hadUndoPhotos || releasedUnreferenced {
+                await viewModel.sweepOrphanedPhotos(layerID: editingID, keeping: parsed)
+            }
+        }
+        committedPhotoIDs = []
+        hasDeferredPhotoSweep = false
         editingID = nil
         record = nil
         parsed = nil
@@ -244,6 +255,7 @@ final class VectorEditSession {
         selectedFeatureID = nil
         erased = []
         conversionUndo = nil
+        hasDeferredPhotoSweep = false
         photoMessages = []
         photoLocationOffer = nil
         recentlyCommittedFeatureID = nil
@@ -422,7 +434,7 @@ final class VectorEditSession {
     func startDrawing(_ shape: VectorEditShape) {
         settleDraft(droppingPartial: true)
         selectedFeatureID = nil
-        erased = []
+        clearErasedUndo()
         draftVertexSnaps = []
         tool = .drawing(shape)
         draft = VectorDraft(shape: shape)
@@ -585,8 +597,31 @@ final class VectorEditSession {
 
     /// Puts the eraser down. What was erased stays erased.
     func stopErasing() {
-        erased = []
+        clearErasedUndo()
         tool = .selecting
+    }
+
+    private func clearErasedUndo() {
+        let discardedHadPhotos = erased.contains {
+            !PhotoDescriptor.read(from: $0.feature.properties).isEmpty
+        }
+        erased = []
+        guard discardedHadPhotos else { return }
+        hasDeferredPhotoSweep = true
+        if unsaved == nil, let editingID, let parsed, let operation = beginOperation() {
+            let keepingPhotoIDs = undoRetainedPhotoIDs
+            Task { [weak self, viewModel] in
+                await viewModel.sweepOrphanedPhotos(
+                    layerID: editingID,
+                    keeping: parsed,
+                    keepingPhotoIDs: keepingPhotoIDs
+                )
+                if let self, self.unsaved == nil, self.undoRetainedPhotoIDs.isEmpty {
+                    self.hasDeferredPhotoSweep = false
+                }
+                self?.endOperation(operation)
+            }
+        }
     }
 
     /// Takes one feature off, keeping it and its place in case of undo.
@@ -1400,13 +1435,48 @@ final class VectorEditSession {
     /// by the commit that made it, and its replacement finds nothing pending.
     /// So the pending copy is cleared only if nothing arrived meanwhile, and
     /// the newer edit is written on the next turn.
+    private static func photoIDs(in parsed: ParsedVector) -> Set<String> {
+        Set(parsed.features.flatMap { PhotoDescriptor.read(from: $0.properties).map(\.id) })
+    }
+
+    /// Photo IDs referenced by features still reachable via Undo (erased
+    /// features while the eraser is active, or the pre-conversion snapshot).
+    private var undoRetainedPhotoIDs: Set<String> {
+        var ids = Set<String>()
+        for entry in erased {
+            for descriptor in PhotoDescriptor.read(from: entry.feature.properties) {
+                ids.insert(descriptor.id)
+            }
+        }
+        if let conversionUndo {
+            ids.formUnion(Self.photoIDs(in: conversionUndo))
+        }
+        return ids
+    }
+
     @discardableResult
     private func write() async -> Bool {
         // Nothing pending is a success: there is no edit that failed to save.
         guard let editingID else { return true }
         while let pending = unsaved {
             let written = revision
-            guard await viewModel.replaceGeometry(id: editingID, with: pending) else {
+            // Keep photos still reachable via Undo, plus anything referenced
+            // by the current working copy in case Undo landed on top of an
+            // older write.
+            let undoIDs = undoRetainedPhotoIDs
+            var protectedPhotoIDs = undoIDs
+            if let parsed {
+                protectedPhotoIDs.formUnion(Self.photoIDs(in: parsed))
+            }
+            let pendingPhotoIDs = Self.photoIDs(in: pending)
+            if !undoIDs.isSubset(of: pendingPhotoIDs) {
+                hasDeferredPhotoSweep = true
+            }
+            guard await viewModel.replaceGeometry(
+                id: editingID,
+                with: pending,
+                keepingPhotoIDs: protectedPhotoIDs
+            ) else {
                 // The view model reports its own storage refusals; surfaced here
                 // so the editing panel says it rather than the layer list the
                 // user cannot see while editing. The pending copy is kept, so
