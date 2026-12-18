@@ -12,6 +12,11 @@ import NSDataServices
 nonisolated struct ParcelSelection: Equatable, Sendable {
     private(set) var features: [ParcelFeature] = []
     private(set) var selectedPID: String?
+    /// PIDs whose full feature set has been fetched by PID (`PID IN (...)`).
+    /// Point taps only return polygons touching the tapped coordinate, so a
+    /// partial point-tap feature is held here without entering `completePIDs`
+    /// until a PID query confirms every piece of the parcel.
+    private(set) var completePIDs: Set<String> = []
 
     /// Whether the service has ever answered with a parcel for this PID.
     ///
@@ -20,6 +25,11 @@ nonisolated struct ParcelSelection: Equatable, Sendable {
     /// before spending a request, never as evidence about the parcel.
     func holds(pid: String) -> Bool {
         features.contains { $0.pid == pid }
+    }
+
+    /// Whether every piece of `pid` has been fetched by a PID query.
+    func holdsComplete(pid: String) -> Bool {
+        completePIDs.contains(pid) && holds(pid: pid)
     }
 
     var selectedFeatures: [ParcelFeature] {
@@ -53,24 +63,30 @@ nonisolated struct ParcelSelection: Equatable, Sendable {
     var boundaryNotice: String? {
         guard let selectedPID, !selectedFeatures.isEmpty else { return nil }
         let missing = selectedFeatures.filter { $0.boundary.parts.isEmpty }
-        guard !missing.isEmpty else { return nil }
-        let unreadable = missing.contains { $0.boundary == .unreadable }
+        if !missing.isEmpty {
+            let unreadable = missing.contains { $0.boundary == .unreadable }
 
-        guard missing.count < selectedFeatures.count else {
-            return unreadable
-                ? "PID \(selectedPID) came back with a boundary this app could not read."
-                : "PID \(selectedPID) came back without a mapped boundary."
+            guard missing.count < selectedFeatures.count else {
+                return unreadable
+                    ? "PID \(selectedPID) came back with a boundary this app could not read."
+                    : "PID \(selectedPID) came back without a mapped boundary."
+            }
+            // Some of the parcel is drawn and some of it is not, which is the worse
+            // case of the two: an outline appears, everything below is looked up
+            // inside it, and nothing on screen would otherwise say that part of the
+            // parcel was never searched.
+            return "PID \(selectedPID) came back as \(selectedFeatures.count) pieces, and "
+                + "\(missing.count) of them "
+                + (unreadable
+                    ? "carried a boundary this app could not read. "
+                    : "arrived without a mapped boundary. ")
+                + "Everything below was looked up inside the pieces that are drawn."
         }
-        // Some of the parcel is drawn and some of it is not, which is the worse
-        // case of the two: an outline appears, everything below is looked up
-        // inside it, and nothing on screen would otherwise say that part of the
-        // parcel was never searched.
-        return "PID \(selectedPID) came back as \(selectedFeatures.count) pieces, and "
-            + "\(missing.count) of them "
-            + (unreadable
-                ? "carried a boundary this app could not read. "
-                : "arrived without a mapped boundary. ")
-            + "Everything below was looked up inside the pieces that are drawn."
+        guard holdsComplete(pid: selectedPID) else {
+            return "Only the boundary at the tapped point was loaded for PID \(selectedPID); "
+                + "any other pieces of a split parcel could not be checked right now."
+        }
+        return nil
     }
 
     /// A box around every part of the selected parcel, or `nil` when there is
@@ -126,10 +142,18 @@ nonisolated struct ParcelSelection: Equatable, Sendable {
     /// on a parcel already loaded — must not be, because
     /// `ParcelResponse.mappedAreaSquareMetres` sums across features and would
     /// report the property at twice its size.
-    mutating func merge(_ collection: ParcelFeatureCollection) {
+    mutating func merge(
+        _ collection: ParcelFeatureCollection,
+        completePIDs completed: Set<String>? = nil
+    ) {
         var seen = Set(features.map(Key.init))
         for feature in collection.identifiedFeatures where seen.insert(Key(feature)).inserted {
             features.append(feature)
+        }
+        if let completed {
+            completePIDs.formUnion(completed)
+        } else {
+            completePIDs.formUnion(collection.identifiedFeatures.map(\.pid))
         }
     }
 
@@ -142,6 +166,7 @@ nonisolated struct ParcelSelection: Equatable, Sendable {
     mutating func remove(pids: Set<String>) {
         guard !pids.isEmpty else { return }
         features.removeAll { pids.contains($0.pid) }
+        completePIDs.subtract(pids)
     }
 
     private struct Key: Hashable {

@@ -5286,6 +5286,151 @@ describe("NS Marks The Spot Online", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("loads every piece of a split parcel when tapping one piece and shows total area", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ns-marks-the-spot:province-license:v1", "accepted");
+    const piece1 = {
+      ...parcelFeature("50203256"),
+      properties: { PID: "50203256", UPDAT_DATE: 20260101, "SHAPE.AREA": 10_000 },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: [
+          [
+            [-61.5, 45.7],
+            [-61.499, 45.7],
+            [-61.499, 45.701],
+            [-61.5, 45.701],
+            [-61.5, 45.7],
+          ],
+        ],
+      },
+    };
+    const piece2 = {
+      ...parcelFeature("50203256"),
+      properties: { PID: "50203256", UPDAT_DATE: 20260101, "SHAPE.AREA": 25_000 },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: [
+          [
+            [-61.5, 45.72],
+            [-61.498, 45.72],
+            [-61.498, 45.722],
+            [-61.5, 45.722],
+            [-61.5, 45.72],
+          ],
+        ],
+      },
+    };
+
+    vi.mocked(fetchParcelAtPoint).mockResolvedValueOnce({
+      type: "FeatureCollection",
+      features: [piece1],
+    });
+    vi.mocked(fetchParcels).mockResolvedValueOnce({
+      type: "FeatureCollection",
+      features: [piece1, piece2],
+    });
+    renderAppWithCategoriesOpen();
+
+    await user.click(screen.getByRole("button", { name: "Tap map parcel" }));
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Parcel 50203256 details",
+    });
+    // Both pieces (10,000 + 25,000 = 35,000 m² = 8.65 acres) are loaded on tap.
+    expect(within(inspector).getByText("8.65 acres")).toBeInTheDocument();
+    expect(
+      within(inspector).queryByText(/Only the boundary at the tapped point/i),
+    ).not.toBeInTheDocument();
+    expect(fetchParcels).toHaveBeenCalledWith(["50203256"], expect.any(AbortSignal));
+
+    // Searching the same PID afterwards uses the complete cached parcel without
+    // sending a redundant PID request.
+    vi.mocked(fetchParcels).mockClear();
+    const search = screen.getByLabelText("Search by PID or civic address");
+    await user.clear(search);
+    await user.type(search, "50203256");
+    await user.click(screen.getByRole("button", { name: "Find parcel" }));
+
+    expect(fetchParcels).not.toHaveBeenCalled();
+    expect(within(inspector).getByText("8.65 acres")).toBeInTheDocument();
+  });
+
+  it("notes a partial tapped parcel when follow-up fails and completes it on PID search", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ns-marks-the-spot:province-license:v1", "accepted");
+    const piece1 = {
+      ...parcelFeature("50203256"),
+      properties: { PID: "50203256", UPDAT_DATE: 20260101, "SHAPE.AREA": 10_000 },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: [
+          [
+            [-61.5, 45.7],
+            [-61.499, 45.7],
+            [-61.499, 45.701],
+            [-61.5, 45.701],
+            [-61.5, 45.7],
+          ],
+        ],
+      },
+    };
+    const piece2 = {
+      ...parcelFeature("50203256"),
+      properties: { PID: "50203256", UPDAT_DATE: 20260101, "SHAPE.AREA": 25_000 },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: [
+          [
+            [-61.5, 45.72],
+            [-61.498, 45.72],
+            [-61.498, 45.722],
+            [-61.5, 45.722],
+            [-61.5, 45.72],
+          ],
+        ],
+      },
+    };
+
+    vi.mocked(fetchParcelAtPoint).mockResolvedValueOnce({
+      type: "FeatureCollection",
+      features: [piece1],
+    });
+    vi.mocked(fetchParcels)
+      .mockRejectedValueOnce(new Error("NSPRD temporarily unavailable"))
+      .mockResolvedValueOnce({
+        type: "FeatureCollection",
+        features: [piece1, piece2],
+      });
+    renderAppWithCategoriesOpen();
+
+    await user.click(screen.getByRole("button", { name: "Tap map parcel" }));
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Parcel 50203256 details",
+    });
+    // Only piece 1 could be loaded, so the inspector explicitly flags it as partial.
+    expect(within(inspector).getByText("2.47 acres")).toBeInTheDocument();
+    expect(
+      within(inspector).getByText(
+        /Only the boundary at the tapped point was loaded for PID 50203256/i,
+      ),
+    ).toBeInTheDocument();
+
+    // Searching by PID is NOT skipped: it fetches all pieces and updates area.
+    const search = screen.getByLabelText("Search by PID or civic address");
+    await user.clear(search);
+    await user.type(search, "50203256");
+    await user.click(screen.getByRole("button", { name: "Find parcel" }));
+
+    expect(
+      await within(inspector).findByText("8.65 acres"),
+    ).toBeInTheDocument();
+    expect(
+      within(inspector).queryByText(/Only the boundary at the tapped point/i),
+    ).not.toBeInTheDocument();
+  });
+
   // A reply that arrived carrying shapes is not a reply that found nothing.
   it("does not call an unreadable NSPRD reply an empty one", async () => {
     const user = userEvent.setup();

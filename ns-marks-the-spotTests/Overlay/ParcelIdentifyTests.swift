@@ -261,7 +261,9 @@ struct ParcelIdentifyTests {
         let channel = #function
         let viewModel = Self.viewModel(channel, answering: [
             ("-63.45", Self.parcel(pid: "11111111")),
+            ("11111111", Self.parcel(pid: "11111111")),
             ("-63.46", Self.parcel(pid: "22222222")),
+            ("22222222", Self.parcel(pid: "22222222")),
         ])
         defer { StubURLProtocol.clear(channel: channel) }
 
@@ -632,5 +634,105 @@ struct ParcelIdentifyTests {
 
         #expect(StubURLProtocol.requestCount(channel: channel) == 0)
         #expect(viewModel.parcelMessage == "Accept the Province data licence to look up parcels.")
+    }
+
+    private static let splitPiece1 = StubURLProtocol.Response.success(Data("""
+    {
+      "type": "FeatureCollection",
+      "features": [
+        {
+          "properties": {"PID": "50203256", "SHAPE.AREA": 10000.0},
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[-61.5, 45.7], [-61.499, 45.7], [-61.499, 45.701], [-61.5, 45.701], [-61.5, 45.7]]]
+          }
+        }
+      ]
+    }
+    """.utf8))
+
+    private static let splitBothPieces = StubURLProtocol.Response.success(Data("""
+    {
+      "type": "FeatureCollection",
+      "features": [
+        {
+          "properties": {"PID": "50203256", "SHAPE.AREA": 10000.0},
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[-61.5, 45.7], [-61.499, 45.7], [-61.499, 45.701], [-61.5, 45.701], [-61.5, 45.7]]]
+          }
+        },
+        {
+          "properties": {"PID": "50203256", "SHAPE.AREA": 25000.0},
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[-61.5, 45.72], [-61.498, 45.72], [-61.498, 45.722], [-61.5, 45.722], [-61.5, 45.72]]]
+          }
+        }
+      ]
+    }
+    """.utf8))
+
+    @Test func tappingOnePieceOfASplitParcelFetchesAllPiecesAndShowsWholeArea() async {
+        let channel = #function
+        let viewModel = Self.viewModel(channel, answering: [
+            ("esriGeometryPoint", Self.splitPiece1),
+            ("50203256", Self.splitBothPieces),
+            ("", Self.noParcels),
+        ])
+        defer { StubURLProtocol.clear(channel: channel) }
+
+        viewModel.identifyParcel(latitude: 45.7005, longitude: -61.4995)
+        await viewModel.awaitParcelLookup()
+
+        #expect(viewModel.parcels.selectedPID == "50203256")
+        #expect(viewModel.parcels.selectedFeatures.count == 2)
+        #expect(viewModel.parcels.holdsComplete(pid: "50203256"))
+        #expect(viewModel.inspection?.mappedArea?.squareMetres == 35_000)
+        #expect(viewModel.inspection?.mappedArea?.label == "8.65 acres")
+        #expect(viewModel.inspection?.boundaryNotice == nil)
+
+        // A later PID search uses the complete cache without sending another PID request.
+        let pidRequestsAfterTap = StubURLProtocol.requestCount(channel: channel, matching: "50203256")
+        #expect(pidRequestsAfterTap == 1)
+        viewModel.searchParcel("50203256")
+        await viewModel.awaitParcelLookup()
+        #expect(StubURLProtocol.requestCount(channel: channel, matching: "50203256") == 1)
+        #expect(viewModel.inspection?.mappedArea?.label == "8.65 acres")
+    }
+
+    @Test func failedSplitParcelFollowUpShowsPartialNoticeAndAllowsPIDSearchRecovery() async {
+        let channel = #function
+        let viewModel = Self.viewModel(channel, answering: [
+            ("esriGeometryPoint", Self.splitPiece1),
+            ("50203256", .status(500)),
+            ("", Self.noParcels),
+        ])
+        defer { StubURLProtocol.clear(channel: channel) }
+
+        viewModel.identifyParcel(latitude: 45.7005, longitude: -61.4995)
+        await viewModel.awaitParcelLookup()
+
+        // Piece 1 is shown with an explicit partial-boundary notice, and the PID
+        // is NOT marked complete.
+        #expect(viewModel.parcels.selectedPID == "50203256")
+        #expect(viewModel.parcels.selectedFeatures.count == 1)
+        #expect(!viewModel.parcels.holdsComplete(pid: "50203256"))
+        #expect(viewModel.inspection?.mappedArea?.label == "2.47 acres")
+        #expect(viewModel.inspection?.boundaryNotice?.contains("Only the boundary at the tapped point") == true)
+
+        // Once the service answers, searching by PID fetches both pieces and clears the notice.
+        StubURLProtocol.stub(channel: channel, matching: [
+            ("50203256", Self.splitBothPieces),
+            ("", Self.noParcels),
+        ])
+        viewModel.searchParcel("50203256")
+        await viewModel.awaitParcelLookup()
+
+        #expect(viewModel.parcels.selectedFeatures.count == 2)
+        #expect(viewModel.parcels.holdsComplete(pid: "50203256"))
+        #expect(viewModel.inspection?.mappedArea?.squareMetres == 35_000)
+        #expect(viewModel.inspection?.mappedArea?.label == "8.65 acres")
+        #expect(viewModel.inspection?.boundaryNotice == nil)
     }
 }

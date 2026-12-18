@@ -261,6 +261,69 @@ struct OfflineAreasViewModelTests {
         #expect(reloadedViewModel.savedAreas[0].estimatedTileCount == 42)
     }
 
+    @Test func saveDraftAfterReopenBeforeOpeningOfflineMapsPreservesEarlierAreas() async throws {
+        let storeRoot = makeTemporaryRoot()
+        let cacheRoot = makeTemporaryRoot()
+        defer {
+            try? FileManager.default.removeItem(at: storeRoot)
+            try? FileManager.default.removeItem(at: cacheRoot)
+        }
+        let repository = makeRepository(root: storeRoot)
+        let store = TileStore(rootDirectory: storeRoot)
+        let cache = TileCache(diskRoot: cacheRoot)
+        let loader = MockTileLoader(data: Data([0x44, 0x45]), failingCoordinates: [])
+
+        // Session 1: save and download Area A so it is complete on disk.
+        let vm1 = OfflineAreasViewModel(
+            tileStore: store,
+            tileCache: cache,
+            savedAreaRepository: repository,
+            tileDownloadManager: TileDownloadManager(tileStore: store),
+            tileLoader: loader
+        )
+        let areaA = SavedOfflineArea(
+            id: "area-a",
+            name: "Area A",
+            bounds: singleTileBounds(),
+            minZoom: 8,
+            maxZoom: 8,
+            estimatedTileCount: 1,
+            estimatedBytes: 12_000,
+            state: .estimating
+        )
+        #expect(await vm1.saveDraft(areaA))
+        await vm1.downloadArea(areaA)
+        #expect(vm1.savedAreas.first?.state == .complete)
+
+        // Session 2 (app reopened): save Area B from the map BEFORE ever
+        // opening Offline Maps (refreshStorageSummary / loadSavedAreas not called).
+        let vm2 = OfflineAreasViewModel(
+            tileStore: store,
+            tileCache: cache,
+            savedAreaRepository: repository
+        )
+        let areaB = vm2.estimateDraft(
+            name: "Area B",
+            bounds: sampleBounds(),
+            minZoom: 10,
+            maxZoom: 11
+        )
+        #expect(await vm2.saveDraft(areaB))
+
+        // Both Area A and Area B must be present in memory and on disk.
+        #expect(Set(vm2.savedAreas.map(\.name)) == ["Area A", "Area B"])
+        let persisted = try await repository.load()
+        #expect(Set(persisted.map(\.name)) == ["Area A", "Area B"])
+
+        // Opening Offline Maps afterwards must keep Area A complete with its
+        // downloaded bytes intact alongside Area B.
+        await vm2.refreshStorageSummary()
+        #expect(Set(vm2.savedAreas.map(\.name)) == ["Area A", "Area B"])
+        let restoredA = try #require(vm2.savedAreas.first { $0.id == areaA.id })
+        #expect(restoredA.state == .complete)
+        #expect(restoredA.actualBytes == 2)
+    }
+
     @Test func saveDraftDoesNotMutateInMemoryStateWhenPersistenceFails() async throws {
         let storeRoot = makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: storeRoot) }

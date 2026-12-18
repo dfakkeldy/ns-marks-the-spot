@@ -29,6 +29,9 @@ final class OfflineAreasViewModel {
     @ObservationIgnored private let fletcherMigration: Task<Void, Never>?
     @ObservationIgnored private let averageTileBytes = 12_000
     @ObservationIgnored private var hasLoadedSavedAreas = false
+    /// Counts persisted mutations so a concurrent `loadSavedAreas()` cannot
+    /// overwrite a newer save or delete with an older disk snapshot.
+    @ObservationIgnored private var mutationGeneration = 0
     @ObservationIgnored private var activeDownloadTask: Task<Void, Never>?
     @ObservationIgnored private var lastProgressApplied = Date.distantPast
     /// The area whose download loop is running right now, set by `download`
@@ -100,9 +103,14 @@ final class OfflineAreasViewModel {
     }
 
     func loadSavedAreas() async {
+        let generation = mutationGeneration
         do {
-            savedAreas = try await savedAreaRepository.load()
-                .map(applyingStorageSummary)
+            let loaded = try await savedAreaRepository.load()
+            if generation != mutationGeneration {
+                await loadSavedAreas()
+                return
+            }
+            savedAreas = loaded.map(applyingStorageSummary)
             hasLoadedSavedAreas = true
         } catch {
             storageErrorMessage = "Couldn't load saved offline areas."
@@ -114,10 +122,29 @@ final class OfflineAreasViewModel {
         guard beginStorageOperation() else { return false }
         defer { finishStorageOperation() }
 
-        let stagedAreas = upserting(applyingStorageSummary(to: area), into: savedAreas)
+        // Saving from the map before Offline Maps has ever opened starts with
+        // an empty `savedAreas` array. Load the persisted areas first — raw,
+        // without reconciling against an unloaded `storageSummary` — so
+        // earlier saved areas (and their download state) are preserved rather
+        // than overwritten.
+        let baseAreas: [SavedOfflineArea]
+        if hasLoadedSavedAreas {
+            baseAreas = savedAreas
+        } else {
+            do {
+                baseAreas = try await savedAreaRepository.load()
+            } catch {
+                storageErrorMessage = "Couldn't save \(area.name)."
+                return false
+            }
+        }
+
+        let stagedAreas = upserting(applyingStorageSummary(to: area), into: baseAreas)
         do {
+            mutationGeneration += 1
             try await savedAreaRepository.save(stagedAreas)
             savedAreas = stagedAreas
+            hasLoadedSavedAreas = true
             return true
         } catch {
             storageErrorMessage = "Couldn't save \(area.name)."
@@ -268,12 +295,26 @@ final class OfflineAreasViewModel {
         guard beginStorageOperation() else { return }
         defer { finishStorageOperation() }
 
+        let baseAreas: [SavedOfflineArea]
+        if hasLoadedSavedAreas {
+            baseAreas = savedAreas
+        } else {
+            do {
+                baseAreas = try await savedAreaRepository.load()
+            } catch {
+                storageErrorMessage = "Couldn't delete \(area.name)."
+                return
+            }
+        }
+
         let previousAreas = savedAreas
-        let stagedAreas = savedAreas.filter { $0.id != area.id }
+        let stagedAreas = baseAreas.filter { $0.id != area.id }
         do {
             try await tileStore.deleteSavedArea(area.id)
+            mutationGeneration += 1
             try await savedAreaRepository.save(stagedAreas)
             savedAreas = stagedAreas
+            hasLoadedSavedAreas = true
         } catch {
             savedAreas = previousAreas
             storageErrorMessage = "Couldn't delete \(area.name)."
@@ -305,6 +346,7 @@ final class OfflineAreasViewModel {
         mutation(&savedArea)
         stagedAreas[index] = applyingStorageSummary(to: savedArea)
         stagedAreas = sortedSavedAreas(stagedAreas)
+        mutationGeneration += 1
         try await savedAreaRepository.save(stagedAreas)
         savedAreas = stagedAreas
     }
@@ -357,7 +399,9 @@ final class OfflineAreasViewModel {
     }
 
     private func persistSavedAreasAfterStorageChange() async {
+        guard hasLoadedSavedAreas else { return }
         do {
+            mutationGeneration += 1
             try await persistSavedAreas()
         } catch {
             storageErrorMessage = "Couldn't save offline area changes."

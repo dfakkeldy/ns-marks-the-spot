@@ -193,4 +193,147 @@ struct FieldCapturePhotoTests {
             ) != nil
         )
     }
+
+    @Test("Erasing a feature with a photo keeps its JPEG files while Undo is available")
+    func eraseWaitUndoDoneKeepsPhotoFiles() async throws {
+        let (store, root) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let layerID = "layer-erase-undo"
+        let featureID = "f1"
+        let photoID = "photo-erase-undo"
+        let full = jpegBytes()
+        let thumb = jpegBytes(width: 16, height: 12)
+        let record = UserVectorLayerRecord(
+            id: layerID, name: "Field notes", source: .drawn,
+            origin: .drawn(createdAt: .now), createdAt: .now,
+            colorHex: "#d55e00", featureCount: 1, bbox: nil
+        )
+        _ = try await store.add(
+            record, geometry: pointLayer(descriptors: [PhotoDescriptor(id: photoID)])
+        )
+        try await store.addPhoto(layerID: layerID, photoID: photoID, full: full, thumb: thumb)
+
+        let viewModel = UserVectorsViewModel(store: store)
+        await viewModel.load()
+        let row = try #require(viewModel.rows.first(where: { $0.id == layerID }))
+
+        let session = VectorEditSession(viewModel: viewModel, persistDelay: .milliseconds(50))
+        session.begin(row)
+        session.startErasing()
+        session.erase(featureID: featureID)
+
+        // Wait past the debounced persist so the empty geometry writes to disk.
+        try await Task.sleep(for: .milliseconds(150))
+
+        // Photo files must still be on disk while Undo is available.
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: false) == full)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: true) == thumb)
+
+        // Undo brings the feature back, and Done saves it with both JPEGs intact.
+        session.undoLastErase()
+        let ended = await session.end()
+        #expect(ended)
+
+        let saved = try await store.geometry(id: layerID)
+        #expect(saved.features.map(\.id) == [featureID])
+        #expect(PhotoDescriptor.read(from: saved.features[0].properties).map(\.id) == [photoID])
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: false) == full)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: true) == thumb)
+    }
+
+    @Test("Erased photo files are swept once Done closes the session without Undo")
+    func eraseWaitDoneWithoutUndoSweepsPhotoFiles() async throws {
+        let (store, root) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let layerID = "layer-erase-sweep"
+        let photoID = "photo-erase-sweep"
+        let record = UserVectorLayerRecord(
+            id: layerID, name: "Field notes", source: .drawn,
+            origin: .drawn(createdAt: .now), createdAt: .now,
+            colorHex: "#d55e00", featureCount: 1, bbox: nil
+        )
+        _ = try await store.add(
+            record, geometry: pointLayer(descriptors: [PhotoDescriptor(id: photoID)])
+        )
+        try await store.addPhoto(
+            layerID: layerID, photoID: photoID, full: jpegBytes(), thumb: jpegBytes(width: 16, height: 12)
+        )
+
+        let viewModel = UserVectorsViewModel(store: store)
+        await viewModel.load()
+        let row = try #require(viewModel.rows.first(where: { $0.id == layerID }))
+
+        let session = VectorEditSession(viewModel: viewModel, persistDelay: .milliseconds(50))
+        session.begin(row)
+        session.startErasing()
+        session.erase(featureID: "f1")
+        try await Task.sleep(for: .milliseconds(150))
+
+        // Still kept while Undo is available.
+        #expect(await store.photoCount(layerID: layerID) == 1)
+
+        // Closing the session without Undo sweeps the orphaned photo files.
+        let ended = await session.end()
+        #expect(ended)
+        #expect(await store.photoCount(layerID: layerID) == 0)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: false) == nil)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: true) == nil)
+    }
+
+    @Test("Converting points with keepSourcePoints off keeps photo files until Undo is gone")
+    func convertPointsWaitUndoDoneKeepsPhotoFiles() async throws {
+        let (store, root) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let layerID = "layer-convert-undo"
+        let photoID = "photo-convert-undo"
+        let full = jpegBytes()
+        let thumb = jpegBytes(width: 16, height: 12)
+        let twoPoints = VectorEdit.recomputed([
+            GeoJsonFeature(
+                id: "p1",
+                geometry: .point(GeoJsonPosition(lng: -63.5, lat: 44.6)),
+                properties: [
+                    CaptureSpec.photosKey: PhotoDescriptor.propertyValue(
+                        internalForm: [PhotoDescriptor(id: photoID)]
+                    )
+                ]
+            ),
+            GeoJsonFeature(
+                id: "p2",
+                geometry: .point(GeoJsonPosition(lng: -63.49, lat: 44.61)),
+                properties: [:]
+            ),
+        ])
+        let record = UserVectorLayerRecord(
+            id: layerID, name: "Track points", source: .drawn,
+            origin: .drawn(createdAt: .now), createdAt: .now,
+            colorHex: "#d55e00", featureCount: twoPoints.featureCount, bbox: twoPoints.bbox
+        )
+        _ = try await store.add(record, geometry: twoPoints)
+        try await store.addPhoto(layerID: layerID, photoID: photoID, full: full, thumb: thumb)
+
+        let viewModel = UserVectorsViewModel(store: store)
+        await viewModel.load()
+        let row = try #require(viewModel.rows.first(where: { $0.id == layerID }))
+
+        let session = VectorEditSession(viewModel: viewModel, persistDelay: .milliseconds(50))
+        session.begin(row)
+        session.convertPoints(shape: .line, keepSourcePoints: false)
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: false) == full)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: true) == thumb)
+
+        session.undoConversion()
+        let ended = await session.end()
+        #expect(ended)
+
+        let saved = try await store.geometry(id: layerID)
+        #expect(saved.features.map(\.id) == ["p1", "p2"])
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: false) == full)
+        #expect(await store.photoData(layerID: layerID, photoID: photoID, thumb: true) == thumb)
+    }
 }

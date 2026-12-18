@@ -497,37 +497,78 @@ final class OverlayViewModel {
         // move the map, nor the claim, out from under this answer.
         controller.readerClaimsTheCamera()
         let claim = controller.cameraClaimGeneration
-        startLookup(forPointTap: true) { [parcelFetcher, clearance = clearanceBox.clearance] in
+        let alreadyComplete = parcels.completePIDs
+        struct PointParcelResult: Sendable {
+            let atPoint: ParcelFeatureCollection
+            let byPID: ParcelFeatureCollection?
+        }
+        startLookup(forPointTap: true) { [parcelFetcher, clearance = clearanceBox.clearance] () async -> Result<PointParcelResult, ParcelLookupFailure> in
             // `do throws(…)` rather than a bare `do`: inside a closure the
             // thrown type is not inferred, and an untyped catch would widen the
             // failure to `any Error` — losing exactly the distinctions the
             // messages depend on.
             do throws(ParcelLookupFailure) {
-                return .success(
-                    try await parcelFetcher.parcel(
-                        latitude: latitude, longitude: longitude, clearance: clearance
-                    )
+                let atPoint = try await parcelFetcher.parcel(
+                    latitude: latitude, longitude: longitude, clearance: clearance
                 )
+                guard let pid = atPoint.identifiedFeatures.first?.pid,
+                      !alreadyComplete.contains(pid)
+                else {
+                    return .success(PointParcelResult(atPoint: atPoint, byPID: nil))
+                }
+                // A point tap returns only the polygon(s) touching that point.
+                // Follow up by PID so every piece of a split parcel arrives
+                // before mapped area and evidence checks run. If the follow-up
+                // fails (or returns nothing for this PID), fall back to the
+                // tapped piece without marking the PID complete.
+                let byPID: ParcelFeatureCollection?
+                do {
+                    let full = try await parcelFetcher.parcels(pids: [pid], clearance: clearance)
+                    byPID = full.identifiedFeatures.contains(where: { $0.pid == pid }) ? full : nil
+                } catch ParcelLookupFailure.cancelled {
+                    throw ParcelLookupFailure.cancelled
+                } catch {
+                    byPID = nil
+                }
+                return .success(PointParcelResult(atPoint: atPoint, byPID: byPID))
             } catch {
                 return .failure(error)
             }
-        } onSuccess: { [weak self] collection in
+        } onSuccess: { [weak self] result in
             guard let self else { return }
-            guard let pid = collection.identifiedFeatures.first?.pid else {
+            let atPoint = result.atPoint
+            let byPID = result.byPID
+            guard let pid = atPoint.identifiedFeatures.first?.pid else {
                 // Two different nothings. An empty reply is the service looking
                 // and finding no parcel — the only place in this file that may
                 // say so. Shapes without a readable PID are the service finding
                 // something this build could not identify, which is not the
                 // same fact and must not borrow the same sentence.
-                parcelMessage = collection.isEmpty
+                parcelMessage = atPoint.isEmpty
                     ? ParcelLookupMessage.noParcelAtPoint
-                    : ParcelLookupMessage.unidentifiedAtPoint(collection.unidentifiedFeatureCount)
+                    : ParcelLookupMessage.unidentifiedAtPoint(atPoint.unidentifiedFeatureCount)
                 return
             }
-            adopt(
-                collection, selecting: pid,
-                focus: focus && controller.cameraClaimGeneration == claim, labelling: address
-            )
+            let meetingOthers = Set(atPoint.identifiedFeatures.map(\.pid)).subtracting([pid]).count
+            if let byPID {
+                // Keep any neighbouring parcel outlines from the point tap
+                // without marking them complete, then adopt every piece of
+                // `pid` as complete.
+                parcels.merge(atPoint, completePIDs: [])
+                adopt(
+                    byPID, selecting: pid,
+                    completePIDs: [pid],
+                    meetingOthers: meetingOthers,
+                    focus: focus && controller.cameraClaimGeneration == claim, labelling: address
+                )
+            } else {
+                adopt(
+                    atPoint, selecting: pid,
+                    completePIDs: [],
+                    meetingOthers: meetingOthers,
+                    focus: focus && controller.cameraClaimGeneration == claim, labelling: address
+                )
+            }
         }
     }
 
@@ -614,10 +655,11 @@ final class OverlayViewModel {
         addressResults = []
         cancelAddressLookup()
 
-        if parcels.holds(pid: pid) {
-            // Already loaded. Selecting without a request is what makes going
-            // back to a parcel instant, and it is safe precisely because the
-            // shapes came from the service rather than from anything derived.
+        if parcels.holdsComplete(pid: pid) {
+            // Already loaded in full by PID. Selecting without a request is
+            // what makes going back to a parcel instant, and it is safe
+            // precisely because every piece came from the service rather than
+            // from a single-piece point tap or anything derived.
             parcelLookup?.cancel()
             parcels.select(pid)
             publishParcels(focus: true)
@@ -797,10 +839,12 @@ final class OverlayViewModel {
     private func adopt(
         _ collection: ParcelFeatureCollection,
         selecting pid: String,
+        completePIDs: Set<String>? = nil,
+        meetingOthers: Int? = nil,
         focus: Bool,
         labelling address: String? = nil
     ) {
-        parcels.merge(collection)
+        parcels.merge(collection, completePIDs: completePIDs)
         parcels.select(pid)
         publishParcels(focus: focus)
         // The field keeps the address the user chose rather than the PID it
@@ -811,14 +855,20 @@ final class OverlayViewModel {
         // More than one PID under one point: the parcels meet there, and which
         // one the service listed first is not evidence of which one the point
         // belongs to.
-        let others = Set(collection.identifiedFeatures.map(\.pid)).subtracting([pid]).count
+        let others = meetingOthers
+            ?? Set(collection.identifiedFeatures.map(\.pid)).subtracting([pid]).count
+        let selectionMessage = others > 0
+            ? ParcelLookupMessage.selectedWhereParcelsMeet(pid: pid, others: others)
+            : ParcelLookupMessage.selected(pid: pid)
         // The boundary notice wins over "selected": a parcel drawing nothing is
         // the thing the user needs told, and "PID … selected." over a map with
-        // no outline on it reads as the parcel not being there.
-        parcelMessage = parcels.boundaryNotice
-            ?? (others > 0
-                ? ParcelLookupMessage.selectedWhereParcelsMeet(pid: pid, others: others)
-                : ParcelLookupMessage.selected(pid: pid))
+        // no outline on it reads as the parcel not being there. When parcels
+        // also meet at the tapped point, keep both cautions visible.
+        if let notice = parcels.boundaryNotice {
+            parcelMessage = others > 0 ? "\(selectionMessage) \(notice)" : notice
+        } else {
+            parcelMessage = selectionMessage
+        }
     }
 
     // MARK: - The parcels a notice advertises
@@ -918,7 +968,7 @@ final class OverlayViewModel {
         guard !wanted.isEmpty, !hasLoadedHistoricalParcels else { return }
         hasLoadedHistoricalParcels = true
 
-        let held = Set(parcels.features.map(\.pid))
+        let held = parcels.completePIDs
         let missing = wanted.filter { !held.contains($0) }
         guard !missing.isEmpty else {
             historicalParcelMessage = ParcelLookupMessage.historicalPIDsMatched(wanted.count)
@@ -2096,11 +2146,11 @@ final class OverlayViewModel {
     /// tripped the runtime's isolation check, killing the test host with no
     /// message against the test that was running. Saying the callee is
     /// concurrent is what makes the hop back to the main actor be emitted.
-    private func startLookup(
+    private func startLookup<Value: Sendable>(
         forPointTap: Bool,
         _ lookup: @escaping @Sendable @concurrent () async
-            -> Result<ParcelFeatureCollection, ParcelLookupFailure>,
-        onSuccess: @escaping @MainActor (ParcelFeatureCollection) -> Void
+            -> Result<Value, ParcelLookupFailure>,
+        onSuccess: @escaping @MainActor (Value) -> Void
     ) {
         parcelLookup?.cancel()
         parcelLookup = Task { [weak self] in

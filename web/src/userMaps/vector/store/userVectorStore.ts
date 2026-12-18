@@ -187,15 +187,18 @@ export class UserVectorStore {
    * blobs. Fire-and-forget at the call site — a failed sweep is a small
    * leak, never a failed save.
    *
-   * Reserved rows are exempt. Every write carries a working copy captured
-   * before it ran, and a photo attached since then is already in the store
-   * with its descriptor still in flight — this collection saying nothing
-   * about that row is not evidence the row is an orphan. The reservation
-   * ends here, the moment a write does reference the id.
+   * Reserved rows and `keepPhotoIds` are exempt. Every write carries a working
+   * copy captured before it ran, and a photo attached since then is already in
+   * the store with its descriptor still in flight — this collection saying
+   * nothing about that row is not evidence the row is an orphan. Likewise, a
+   * photo referenced by an open session's undo snapshot stays until Undo is no
+   * longer available. The attach reservation ends here, the moment a write
+   * does reference the id.
    */
   async sweepLayerPhotos(
     layerId: string,
     collection: FeatureCollection,
+    keepPhotoIds?: ReadonlySet<string>,
   ): Promise<void> {
     const referenced = new Set<string>();
     for (const feature of collection.features) {
@@ -211,7 +214,10 @@ export class UserVectorStore {
     }
     const rows = await this.listLayerPhotoRecords(layerId);
     const orphans = rows.filter(
-      (row) => !referenced.has(row.id) && !isPhotoIdReserved(row.id),
+      (row) =>
+        !referenced.has(row.id) &&
+        !isPhotoIdReserved(row.id) &&
+        !keepPhotoIds?.has(row.id),
     );
     if (orphans.length === 0) {
       return;

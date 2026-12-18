@@ -312,6 +312,7 @@ export function ParcelInspector({
   pid,
   context,
   mappedArea,
+  partialParcelNotice,
   buildingCount,
   assessmentState,
   dwellingState,
@@ -339,6 +340,7 @@ export function ParcelInspector({
   pid: string;
   context?: { event: TaxSaleEvent; listing: TaxSaleListing };
   mappedArea: MappedArea | null;
+  partialParcelNotice?: string | null;
   buildingCount: BuildingCountState;
   assessmentState: AssessmentState;
   dwellingState: DwellingState;
@@ -569,6 +571,11 @@ export function ParcelInspector({
       {mappedArea ? (
         <p className="mapped-area-note">
           Calculated from NSPRD geometry and approximate; not a survey.
+        </p>
+      ) : null}
+      {partialParcelNotice ? (
+        <p className="mapped-area-note" role="status">
+          {partialParcelNotice}
         </p>
       ) : null}
       <p className="mapped-area-note building-count-note">

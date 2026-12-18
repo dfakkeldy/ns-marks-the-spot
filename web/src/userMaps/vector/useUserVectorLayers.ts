@@ -124,7 +124,17 @@ export type UserVectorLayersApi = {
   putVectorLayer: (
     record: UserVectorLayerRecord,
     collection: FeatureCollection,
+    options?: { keepPhotoIds?: ReadonlySet<string> },
   ) => Promise<boolean>;
+  /**
+   * Sweeps photo rows for a layer that are no longer referenced by its
+   * features — used when an edit session closes or switches layers after
+   * earlier debounced writes spared photos for an Undo that was never taken.
+   */
+  sweepLayerPhotos: (
+    layerId: string,
+    collection: FeatureCollection,
+  ) => Promise<void>;
   /** Creates an empty layer to draw into; returns its id. */
   createDrawnLayer: () => Promise<string>;
   /** Finds or creates the drawn "Field notes" layer GPS marks land in. */
@@ -809,7 +819,11 @@ export function useUserVectorLayers(
   const neverStoredOriginalsRef = useRef(new Map<string, Blob>());
 
   const putVectorLayer = useCallback(
-    async (record: UserVectorLayerRecord, collection: FeatureCollection) => {
+    async (
+      record: UserVectorLayerRecord,
+      collection: FeatureCollection,
+      options?: { keepPhotoIds?: ReadonlySet<string> },
+    ) => {
       const opened = await store();
       let wrote = true;
       if (neverStoredIdsRef.current.has(record.id)) {
@@ -829,8 +843,23 @@ export function useUserVectorLayers(
       }
       // Fire-and-forget: a failed orphan sweep is a small leak, never a
       // failed save.
-      void opened.sweepLayerPhotos(record.id, collection).catch(() => {});
+      void opened
+        .sweepLayerPhotos(record.id, collection, options?.keepPhotoIds)
+        .catch(() => {});
       return wrote;
+    },
+    [store],
+  );
+
+  const sweepLayerPhotos = useCallback(
+    async (layerId: string, collection: FeatureCollection) => {
+      try {
+        const opened = await store();
+        await opened.sweepLayerPhotos(layerId, collection);
+      } catch {
+        // Fire-and-forget: a failed orphan sweep is a small leak, never a
+        // failed save.
+      }
     },
     [store],
   );
@@ -1244,6 +1273,7 @@ export function useUserVectorLayers(
     exportRawRecording,
     geometries,
     putVectorLayer,
+    sweepLayerPhotos,
     createDrawnLayer,
     ensureFieldNotesLayer,
     createRecordedLayer,
