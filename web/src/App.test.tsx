@@ -3675,6 +3675,9 @@ describe("NS Marks The Spot Online", () => {
       "href",
       "https://github.com/dfakkeldy/ns-marks-the-spot",
     );
+    expect(
+      screen.getByRole("link", { name: "Made by Dan Fakkeldy" }),
+    ).toHaveAttribute("href", "https://fakkeldy.ca/");
   });
 
   it("invites map feedback through the KinNoKi Labs map address", () => {

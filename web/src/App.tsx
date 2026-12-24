@@ -6827,6 +6827,9 @@ export function App({ focus, onRestart, licencesPresented = false }: {
             <a className="source-code-link" href="https://github.com/dfakkeldy/ns-marks-the-spot" target="_blank" rel="noreferrer">
               Open source · MIT · GitHub
             </a>
+            <a className="source-code-link" href="https://fakkeldy.ca/" target="_blank" rel="noreferrer">
+              Made by Dan Fakkeldy
+            </a>
             <a className="feedback-link" href="mailto:map@kinnokilabs.com?subject=NS%20Marks%20The%20Spot%20map%20feedback">
               Feedback &amp; suggestions: map@kinnokilabs.com
             </a>
