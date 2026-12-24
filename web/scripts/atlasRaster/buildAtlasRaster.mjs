@@ -30,6 +30,7 @@ import { ATLAS_MODES, bundleAtlasStyle, loadAtlasStyleModule, rewriteStyleForRen
 import { readArchiveCoverage, verifyArchive } from './archive.mjs';
 import { checkCrownAtlas } from '../checkCrownAtlas.mjs';
 import { Coverage } from './coverage.mjs';
+import { existingTiles } from './existingTiles.mjs';
 import { defaultAngle, launchRenderer } from './renderer.mjs';
 import { MAX_UPSTREAM_IN_FLIGHT, startRenderServer, USER_AGENT } from './renderServer.mjs';
 import {
@@ -224,10 +225,11 @@ async function main() {
   for (const style of options.styles) {
     for (let z = zMin; z <= zMax; z++) {
       const range = options.bbox ? bboxToTileRange(options.bbox, z) : null;
+      const present = existingTiles(path.join(revisionDir, style, String(z)));
       for (const block of coverage.metatiles(z, { range })) {
         const slices = [];
         for (const [x, y] of block.tiles) {
-          if (options.force || !(await exists(tilePath(revisionDir, style, z, x, y)))) slices.push([x, y]);
+          if (options.force || !present(x, y)) slices.push([x, y]);
           else skipped++;
         }
         if (slices.length) jobs.push(makeJob(style, z, block.mx, block.my, slices, { ocean: false }));
