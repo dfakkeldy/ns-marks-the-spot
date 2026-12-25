@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { existingTiles } from './existingTiles.mjs';
 import { Coverage, decodeRuns, encodeRuns } from './coverage.mjs';
 import { rewriteStyleForRender, styleSha256 } from './atlasStyle.mjs';
 import {
@@ -67,6 +71,44 @@ describe('tile maths', () => {
     expect(parseBbox('-61.75,45.70,-61.25,46.10')).toEqual({ west: -61.75, south: 45.7, east: -61.25, north: 46.1 });
     expect(() => parseBbox('-61,46,-62,47')).toThrow(/valid/);
     expect(() => parseBbox('1,2,3')).toThrow(/west,south,east,north/);
+  });
+});
+
+describe('existing tile checks during render planning', () => {
+  function fixture(onTestFinished) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'atlas-tiles-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(path.join(dir, '10'));
+    writeFileSync(path.join(dir, '10', '11.webp'), 'tile');
+    return dir;
+  }
+
+  test('matches exact paths in a partial column and handles new output', ({ onTestFinished }) => {
+    const dir = fixture(onTestFinished);
+    writeFileSync(path.join(dir, '10', '12.webp.tmp'), 'partial');
+    const present = existingTiles(dir);
+    expect(present(10, 11)).toBe(true);
+    expect(present(10, 12)).toBe(false);
+    expect(present(9, 11)).toBe(false);
+    expect(existingTiles(path.join(dir, 'new'))(10, 11)).toBe(false);
+  });
+
+  test('reads each requested column once and refreshes on the next plan', ({ onTestFinished }) => {
+    const dir = fixture(onTestFinished);
+    const present = existingTiles(dir);
+    expect(present(10, 11)).toBe(true);
+    writeFileSync(path.join(dir, '10', '12.webp'), 'tile');
+    expect(present(10, 12)).toBe(false);
+    expect(existingTiles(dir)(10, 12)).toBe(true);
+  });
+
+  test('follows tile links and schedules broken links for repair', ({ onTestFinished }) => {
+    const dir = fixture(onTestFinished);
+    symlinkSync('11.webp', path.join(dir, '10', '12.webp'));
+    symlinkSync('absent.webp', path.join(dir, '10', '13.webp'));
+    const present = existingTiles(dir);
+    expect(present(10, 12)).toBe(true);
+    expect(present(10, 13)).toBe(false);
   });
 });
 
